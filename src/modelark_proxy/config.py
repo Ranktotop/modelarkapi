@@ -65,6 +65,13 @@ class Settings(BaseSettings):
             ".inkwai.com",
         ]
     )
+    alibaba_api_key: str = ""
+    alibaba_workspace_id: str = ""
+    alibaba_region: str = "eu-central-1"
+    alibaba_base_url: str = ""
+    alibaba_download_host_suffixes: list[str] = Field(
+        default_factory=lambda: [".aliyuncs.com"]
+    )
     byteplus_access_key_id: str = ""
     byteplus_secret_access_key: str = ""
     byteplus_asset_group_id: str = ""
@@ -103,6 +110,7 @@ class Settings(BaseSettings):
         "allowed_download_host_suffixes",
         "google_download_host_suffixes",
         "kling_download_host_suffixes",
+        "alibaba_download_host_suffixes",
         mode="before",
     )
     @classmethod
@@ -153,6 +161,27 @@ class Settings(BaseSettings):
     @property
     def kling_configured(self) -> bool:
         return bool(self.kling_api_key)
+
+    @property
+    def alibaba_resolved_base_url(self) -> str:
+        if self.alibaba_base_url.strip():
+            return self.alibaba_base_url.strip().rstrip("/")
+        if self.alibaba_workspace_id.strip():
+            return (
+                f"https://{self.alibaba_workspace_id.strip()}."
+                f"{self.alibaba_region.strip()}.maas.aliyuncs.com"
+            )
+        return ""
+
+    @property
+    def alibaba_configured(self) -> bool:
+        return any(
+            (
+                self.alibaba_api_key,
+                self.alibaba_workspace_id,
+                self.alibaba_base_url,
+            )
+        )
 
     @property
     def model_management_configured(self) -> bool:

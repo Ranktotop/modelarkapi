@@ -16,9 +16,10 @@ MODEL_PREFIXES: tuple[tuple[str, str], ...] = (
     ("veo-", "google"),
     ("gemini-omni-", "google"),
     ("kling-", "kling"),
+    ("happywan", "alibaba"),
 )
 # Namespaces clients may put in front of a model ID, e.g. LiteLLM's `openai/`.
-MODEL_NAMESPACES = ("openai/", "google/", "kling/", "modelark/")
+MODEL_NAMESPACES = ("openai/", "google/", "kling/", "modelark/", "alibaba/")
 
 
 class ProviderUnavailable(LookupError):

@@ -16,6 +16,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   modelark: "BytePlus ModelArk",
   google: "Google",
   kling: "Kling",
+  alibaba: "Alibaba Cloud",
 };
 
 const V1_PARAMETERS: Record<string, keyof ModelCapabilities> = {

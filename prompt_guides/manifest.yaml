@@ -57,3 +57,9 @@ guides:
       - kling-multi-elements
       - kling-video-to-audio
       - kling-commerce
+  - id: happywan
+    file: happywan.md
+    title: HappyWan Prompting Guide
+    language: de
+    updated: 2026-12-15
+    models: [happywan]

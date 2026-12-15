@@ -32,7 +32,7 @@ def test_openapi_names_the_studio_and_its_version(tmp_path: Path):
 
     assert info["title"] == "AI Video Studio API"
     assert info["version"] == __version__
-    for provider in ("Seedance", "Veo", "Omni", "Kling"):
+    for provider in ("Seedance", "Veo", "Omni", "Kling", "HappyWan"):
         assert provider in info["description"]
 
 

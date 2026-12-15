@@ -41,3 +41,7 @@ prices:
     output_cost_per_second: 0.056
   - model: kling-lip-sync                 # researched: $0.07 per 5 s
     output_cost_per_second: 0.014
+  - model: happywan                       # eu-central-1 720p output (live 2026-12-15; input video billed separately)
+    output_cost_per_second: 0.082513
+  - model: happywan-prime                 # eu-central-1 720p output (live 2026-12-15; input video $0.076319/s)
+    output_cost_per_second: 0.127199

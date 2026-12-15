@@ -27,7 +27,12 @@ from .providers import ProviderUnavailable
 
 logger = logging.getLogger(__name__)
 
-LABELS = {"modelark": "ModelArk", "google": "Google", "kling": "Kling"}
+LABELS = {
+    "modelark": "ModelArk",
+    "google": "Google",
+    "kling": "Kling",
+    "alibaba": "Alibaba Cloud",
+}
 
 # (component, error message or None, unreachable)
 ComponentResult = tuple[str, str | None, bool]
@@ -199,6 +204,42 @@ def kling_check(settings: Settings, http: httpx.AsyncClient) -> Check:
 
     async def check() -> list[ComponentResult]:
         message, down = await _guarded(timeout, "KLING_API_KEY", "Kling", account)
+        return [("api_key", message, down)]
+
+    return check
+
+
+def alibaba_check(settings: Settings, http: httpx.AsyncClient) -> Check:
+    timeout = settings.credential_validation_timeout_seconds
+
+    async def workspace() -> str | None:
+        if not settings.alibaba_api_key:
+            return "ALIBABA_API_KEY is not configured"
+        base = settings.alibaba_resolved_base_url
+        if not base:
+            return "ALIBABA_WORKSPACE_ID (or ALIBABA_BASE_URL) is not configured"
+        response = await http.get(
+            f"{base}/api/v1/models",
+            params={"providers": "happywan", "language": "en-US"},
+            headers={"authorization": f"Bearer {settings.alibaba_api_key}"},
+        )
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        if response.is_success and isinstance(body, dict) and body.get("success") is not False:
+            return None
+        if response.status_code >= 500 or response.status_code == 429:
+            raise httpx.HTTPError(f"HTTP {response.status_code}")
+        code = body.get("code") if isinstance(body, dict) else None
+        detail = body.get("message") if isinstance(body, dict) else None
+        suffix = f" ({code}: {detail})" if code or detail else ""
+        return f"Alibaba Cloud credentials rejected with HTTP {response.status_code}{suffix}"
+
+    async def check() -> list[ComponentResult]:
+        message, down = await _guarded(
+            timeout, "ALIBABA_API_KEY", "Alibaba Cloud", workspace
+        )
         return [("api_key", message, down)]
 
     return check

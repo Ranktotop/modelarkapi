@@ -34,6 +34,7 @@ from .config import Settings
 from .credentials import (
     CredentialMonitor,
     ProviderCredentialsError,
+    alibaba_check,
     google_check,
     kling_check,
     modelark_check,
@@ -61,6 +62,7 @@ from .providers import (
     seedance,
     strip_model_namespace,
 )
+from .providers.alibaba import AlibabaClient, AlibabaProvider
 from .providers.google import GoogleProvider
 from .providers.google_backends import GeminiBackend, GoogleBackend, VertexBackend
 from .providers.kling import KlingProvider
@@ -79,8 +81,8 @@ from .webhooks import WebhookDispatcher, validate_webhook_url
 from .workers import JobRunner
 
 logger = logging.getLogger(__name__)
-# Seedance 2.5 accepts 30 images + 10 videos + 10 audio clips in one request.
-MAX_REFERENCE_UPLOADS = 50
+# HappyWan accepts 50 images + 10 videos + 10 audio clips in one request.
+MAX_REFERENCE_UPLOADS = 70
 
 
 def modelark_error_code(error: ModelArkError) -> str:
@@ -248,8 +250,8 @@ def with_public_id(video: VideoObject, model: str | None = None) -> VideoObject:
 
 API_DESCRIPTION = (
     "OpenAI-compatible video API for BytePlus Seedance, Google Veo 3.1, "
-    "Gemini Omni and Kling, usable directly or behind LiteLLM. Video "
-    "generation and editing only; there are no text-to-speech or audio-only "
+    "Gemini Omni, Kling and Alibaba HappyWan, usable directly or behind LiteLLM. "
+    "Video generation and editing only; there are no text-to-speech or audio-only "
     "endpoints. Native provider routes live under `/v1/providers/`."
 )
 
@@ -277,6 +279,10 @@ OPENAPI_TAGS = [
         "description": "Veo operations and Gemini Omni interactions.",
     },
     {"name": "Kling native", "description": "Kling API passthrough."},
+    {
+        "name": "Alibaba native",
+        "description": "Alibaba Cloud Model Studio (HappyWan) passthrough.",
+    },
     {"name": "System", "description": "Health check."},
 ]
 _TAG_PREFIXES = (
@@ -291,6 +297,7 @@ _TAG_PREFIXES = (
     ("/v1/providers/modelark", "ModelArk native"),
     ("/v1/providers/google", "Google native"),
     ("/v1/providers/kling", "Kling native"),
+    ("/v1/providers/alibaba", "Alibaba native"),
 )
 
 
@@ -309,6 +316,7 @@ def create_app(
     webhook_transport: httpx.AsyncBaseTransport | None = None,
     google_transport: httpx.AsyncBaseTransport | None = None,
     kling_transport: httpx.AsyncBaseTransport | None = None,
+    alibaba_transport: httpx.AsyncBaseTransport | None = None,
     vertex_token_source: TokenSource | None = None,
     reference_transport: httpx.AsyncBaseTransport | None = None,
     reference_resolver: Callable[[str], list[str]] | None = None,
@@ -327,6 +335,7 @@ def create_app(
     check_timeout = httpx.Timeout(settings.credential_validation_timeout_seconds)
     google_http = httpx.AsyncClient(timeout=check_timeout, transport=google_transport)
     kling_http = httpx.AsyncClient(timeout=check_timeout, transport=kling_transport)
+    alibaba_http = httpx.AsyncClient(timeout=check_timeout, transport=alibaba_transport)
     if vertex_token_source is None and settings.vertex_project:
         vertex_token_source = VertexTokenSource(
             Path(settings.google_application_credentials)
@@ -343,6 +352,9 @@ def create_app(
             else None,
             "kling": kling_check(settings, kling_http)
             if settings.kling_configured
+            else None,
+            "alibaba": alibaba_check(settings, alibaba_http)
+            if settings.alibaba_configured
             else None,
         },
         validate=validate_startup_credentials,
@@ -456,6 +468,25 @@ def create_app(
         kling_provider_instance.runner = job_runner
         job_runner.register("kling", kling_provider_instance.run_job)
         enabled_providers.append(kling_provider_instance)
+    alibaba_api = httpx.AsyncClient(
+        timeout=settings.request_timeout_seconds,
+        transport=alibaba_transport,
+        limits=httpx.Limits(
+            max_connections=settings.max_upstream_connections,
+            max_keepalive_connections=settings.max_keepalive_connections,
+        ),
+    )
+    if settings.alibaba_configured:
+        enabled_providers.append(
+            AlibabaProvider(
+                settings,
+                AlibabaClient(settings, alibaba_api),
+                provider_jobs,
+                outputs,
+                references,
+                download_transport or alibaba_transport,
+            )
+        )
     providers = ProviderRegistry(enabled_providers)
     webhooks = WebhookDispatcher(
         settings.provider_job_db,
@@ -513,10 +544,12 @@ def create_app(
         asset_task: asyncio.Task[None] | None = None
         credential_task: asyncio.Task[None] | None = None
         try:
-            if not any(map(credentials.enabled, ("modelark", "google", "kling"))):
+            if not any(
+                map(credentials.enabled, ("modelark", "google", "kling", "alibaba"))
+            ):
                 logger.warning(
                     "No video provider is configured; set ARK_API_KEY, "
-                    "GEMINI_API_KEY/VERTEX_PROJECT, or KLING_API_KEY"
+                    "GEMINI_API_KEY/VERTEX_PROJECT, KLING_API_KEY, or ALIBABA_API_KEY"
                 )
             if validate_startup_credentials:
                 await credentials.refresh()
@@ -556,6 +589,8 @@ def create_app(
             await google_api.aclose()
             await kling_api.aclose()
             await kling_http.aclose()
+            await alibaba_api.aclose()
+            await alibaba_http.aclose()
 
     app = FastAPI(
         title="AI Video Studio API",
@@ -669,6 +704,7 @@ def create_app(
                 ("modelark", modelark_models),
                 ("google", lambda: providers.providers["google"].list_models()),
                 ("kling", lambda: providers.providers["kling"].list_models()),
+                ("alibaba", lambda: providers.providers["alibaba"].list_models()),
             )
             if credentials.enabled(name) and name in providers.providers
         ]
@@ -1276,6 +1312,32 @@ def create_app(
             if not isinstance(body, dict):
                 raise TranslationError("Request body must be a JSON object")
         raw, job = await kling_provider().native(
+            request.method, path, dict(request.query_params), body
+        )
+        if job is not None:
+            public_id = encode_video_id(job["id"], job["model"])
+            raw = {
+                **raw,
+                "proxy": {"id": public_id, "status_url": f"/v1/videos/{public_id}"},
+            }
+        return raw
+
+    def alibaba_provider() -> Any:
+        credentials.require("alibaba")
+        alibaba = providers.providers.get("alibaba")
+        if alibaba is None:
+            raise ProviderUnavailable("The 'alibaba' provider is not configured")
+        return alibaba
+
+    @app.get("/v1/providers/alibaba/{path:path}", operation_id="native_alibaba_get")
+    @app.post("/v1/providers/alibaba/{path:path}", operation_id="native_alibaba_post")
+    async def native_alibaba(path: str, request: Request) -> dict[str, Any]:
+        body = None
+        if request.method == "POST":
+            body = await request.json() if await request.body() else {}
+            if not isinstance(body, dict):
+                raise TranslationError("Request body must be a JSON object")
+        raw, job = await alibaba_provider().native(
             request.method, path, dict(request.query_params), body
         )
         if job is not None:
