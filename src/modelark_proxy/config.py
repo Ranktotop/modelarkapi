@@ -72,6 +72,11 @@ class Settings(BaseSettings):
     alibaba_download_host_suffixes: list[str] = Field(
         default_factory=lambda: [".aliyuncs.com"]
     )
+    meta_api_key: str = ""
+    meta_base_url: str = "https://api.meta.ai/v1"
+    meta_download_host_suffixes: list[str] = Field(
+        default_factory=lambda: [".meta.ai", ".fbcdn.net", ".fbsbx.com"]
+    )
     byteplus_access_key_id: str = ""
     byteplus_secret_access_key: str = ""
     byteplus_asset_group_id: str = ""
@@ -111,6 +116,7 @@ class Settings(BaseSettings):
         "google_download_host_suffixes",
         "kling_download_host_suffixes",
         "alibaba_download_host_suffixes",
+        "meta_download_host_suffixes",
         mode="before",
     )
     @classmethod
@@ -182,6 +188,10 @@ class Settings(BaseSettings):
                 self.alibaba_base_url,
             )
         )
+
+    @property
+    def meta_configured(self) -> bool:
+        return bool(self.meta_api_key)
 
     @property
     def model_management_configured(self) -> bool:

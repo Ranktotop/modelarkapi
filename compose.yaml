@@ -26,6 +26,8 @@ services:
       ALIBABA_WORKSPACE_ID: ${ALIBABA_WORKSPACE_ID:-}
       ALIBABA_REGION: ${ALIBABA_REGION:-eu-central-1}
       ALIBABA_BASE_URL: ${ALIBABA_BASE_URL:-}
+      META_API_KEY: ${META_API_KEY:-}
+      META_BASE_URL: ${META_BASE_URL:-https://api.meta.ai/v1}
       ASSET_JOB_DB: /app/state/proxy-jobs.db
       PROVIDER_JOB_DB: /app/state/provider-jobs.db
       OUTPUT_DIR: /app/state/outputs

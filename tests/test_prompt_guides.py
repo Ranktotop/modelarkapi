@@ -73,6 +73,7 @@ def test_every_offered_model_has_a_guide():
     from modelark_proxy.providers import omni, veo
     from modelark_proxy.providers.alibaba.models import MODELS as ALIBABA_MODELS
     from modelark_proxy.providers.kling.models import MODELS, VIRTUAL_MODELS
+    from modelark_proxy.providers.meta.models import MODELS as META_MODELS
 
     guides = PromptGuides(REPO_GUIDES)
     # Seedance 1.x is not activated on the account and has no guide.
@@ -86,6 +87,7 @@ def test_every_offered_model_has_a_guide():
         *MODELS,
         *VIRTUAL_MODELS,
         *ALIBABA_MODELS,
+        *META_MODELS,
     ]
 
     assert [model for model in offered if guides.for_model(model) is None] == []
@@ -95,6 +97,7 @@ def test_every_offered_model_has_a_guide():
     assert guides.for_model("kling-video-to-audio").id == "kling_tools"
     assert guides.for_model("happywan").id == "happywan"
     assert guides.for_model("happywan-prime").id == "happywan"
+    assert guides.for_model("muse-video-2.0").id == "muse_video"
 
 
 def test_repository_prices_match_the_longest_prefix():
@@ -115,6 +118,8 @@ def test_repository_prices_match_the_longest_prefix():
     assert prices.for_model("openai/happywan-prime") == {
         "output_cost_per_second": 0.127199
     }
+    assert prices.for_model("muse-video-2.0") == {"output_cost_per_second": 0.08}
+    assert prices.for_model("meta/muse-video-2.0") == {"output_cost_per_second": 0.08}
 
 
 def test_invalid_price_entry_fails_at_startup(tmp_path: Path):

@@ -63,3 +63,9 @@ guides:
     language: de
     updated: 2026-12-15
     models: [happywan]
+  - id: muse_video
+    file: muse_video.md
+    title: Meta Muse Video 2 Prompting Guide
+    language: de
+    updated: 2026-12-17
+    models: [muse-video-]

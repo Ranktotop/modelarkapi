@@ -32,6 +32,7 @@ LABELS = {
     "google": "Google",
     "kling": "Kling",
     "alibaba": "Alibaba Cloud",
+    "meta": "Meta",
 }
 
 # (component, error message or None, unreachable)
@@ -240,6 +241,52 @@ def alibaba_check(settings: Settings, http: httpx.AsyncClient) -> Check:
         message, down = await _guarded(
             timeout, "ALIBABA_API_KEY", "Alibaba Cloud", workspace
         )
+        return [("api_key", message, down)]
+
+    return check
+
+
+def meta_check(settings: Settings, http: httpx.AsyncClient) -> Check:
+    timeout = settings.credential_validation_timeout_seconds
+
+    async def account() -> str | None:
+        if not settings.meta_api_key:
+            return "META_API_KEY is not configured"
+        base = settings.meta_base_url.rstrip("/")
+        headers = {"authorization": f"Bearer {settings.meta_api_key}"}
+        response = await http.get(f"{base}/models", headers=headers)
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        if response.status_code >= 500 or response.status_code == 429:
+            raise httpx.HTTPError(f"HTTP {response.status_code}")
+        if not response.is_success or not isinstance(body, dict):
+            err = body.get("error") if isinstance(body, dict) else None
+            code = err.get("code") if isinstance(err, dict) else None
+            detail = err.get("message") if isinstance(err, dict) else None
+            suffix = f" ({code}: {detail})" if code or detail else ""
+            return f"Meta Model API credentials rejected with HTTP {response.status_code}{suffix}"
+        models = body.get("data")
+        if isinstance(models, list) and not any(
+            isinstance(item, dict) and item.get("id") == "muse-video-2.0"
+            for item in models
+        ):
+            return "Meta Model API account does not have access to muse-video-2.0"
+        videos_resp = await http.get(
+            f"{base}/videos", params={"limit": 1}, headers=headers
+        )
+        if videos_resp.status_code >= 500 or videos_resp.status_code == 429:
+            raise httpx.HTTPError(f"HTTP {videos_resp.status_code}")
+        if not videos_resp.is_success:
+            return (
+                "Meta Model API video endpoint rejected the key with "
+                f"HTTP {videos_resp.status_code}"
+            )
+        return None
+
+    async def check() -> list[ComponentResult]:
+        message, down = await _guarded(timeout, "META_API_KEY", "Meta", account)
         return [("api_key", message, down)]
 
     return check

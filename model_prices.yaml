@@ -45,3 +45,5 @@ prices:
     output_cost_per_second: 0.082513
   - model: happywan-prime                 # eu-central-1 720p output (live 2026-12-15; input video $0.076319/s)
     output_cost_per_second: 0.127199
+  - model: muse-video-2.0                 # Meta Model API 720p output (dev.meta.ai 2026-12-17; input video $0.08/s)
+    output_cost_per_second: 0.08

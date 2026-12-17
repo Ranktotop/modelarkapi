@@ -37,6 +37,7 @@ from .credentials import (
     alibaba_check,
     google_check,
     kling_check,
+    meta_check,
     modelark_check,
 )
 from .downloads import host_is_public, system_resolver
@@ -68,6 +69,7 @@ from .providers.google_backends import GeminiBackend, GoogleBackend, VertexBacke
 from .providers.kling import KlingProvider
 from .providers.kling.client import KlingClient
 from .providers.kling.models import EFFECTS
+from .providers.meta import MetaClient, MetaProvider
 from .providers.seedance import SeedanceProvider
 from .references import ReferenceResolver
 from .schemas import MediaReference, MediaReferenceList, VideoList, VideoObject
@@ -250,9 +252,10 @@ def with_public_id(video: VideoObject, model: str | None = None) -> VideoObject:
 
 API_DESCRIPTION = (
     "OpenAI-compatible video API for BytePlus Seedance, Google Veo 3.1, "
-    "Gemini Omni, Kling and Alibaba HappyWan, usable directly or behind LiteLLM. "
-    "Video generation and editing only; there are no text-to-speech or audio-only "
-    "endpoints. Native provider routes live under `/v1/providers/`."
+    "Gemini Omni, Kling, Alibaba HappyWan and Meta Muse Video, usable directly "
+    "or behind LiteLLM. Video generation and editing only; there are no "
+    "text-to-speech or audio-only endpoints. Native provider routes live under "
+    "`/v1/providers/`."
 )
 
 # Tags by path prefix, most specific first.
@@ -283,6 +286,10 @@ OPENAPI_TAGS = [
         "name": "Alibaba native",
         "description": "Alibaba Cloud Model Studio (HappyWan) passthrough.",
     },
+    {
+        "name": "Meta native",
+        "description": "Meta Model API (Muse Video 2) passthrough.",
+    },
     {"name": "System", "description": "Health check."},
 ]
 _TAG_PREFIXES = (
@@ -298,6 +305,7 @@ _TAG_PREFIXES = (
     ("/v1/providers/google", "Google native"),
     ("/v1/providers/kling", "Kling native"),
     ("/v1/providers/alibaba", "Alibaba native"),
+    ("/v1/providers/meta", "Meta native"),
 )
 
 
@@ -317,6 +325,7 @@ def create_app(
     google_transport: httpx.AsyncBaseTransport | None = None,
     kling_transport: httpx.AsyncBaseTransport | None = None,
     alibaba_transport: httpx.AsyncBaseTransport | None = None,
+    meta_transport: httpx.AsyncBaseTransport | None = None,
     vertex_token_source: TokenSource | None = None,
     reference_transport: httpx.AsyncBaseTransport | None = None,
     reference_resolver: Callable[[str], list[str]] | None = None,
@@ -336,6 +345,7 @@ def create_app(
     google_http = httpx.AsyncClient(timeout=check_timeout, transport=google_transport)
     kling_http = httpx.AsyncClient(timeout=check_timeout, transport=kling_transport)
     alibaba_http = httpx.AsyncClient(timeout=check_timeout, transport=alibaba_transport)
+    meta_http = httpx.AsyncClient(timeout=check_timeout, transport=meta_transport)
     if vertex_token_source is None and settings.vertex_project:
         vertex_token_source = VertexTokenSource(
             Path(settings.google_application_credentials)
@@ -355,6 +365,9 @@ def create_app(
             else None,
             "alibaba": alibaba_check(settings, alibaba_http)
             if settings.alibaba_configured
+            else None,
+            "meta": meta_check(settings, meta_http)
+            if settings.meta_configured
             else None,
         },
         validate=validate_startup_credentials,
@@ -487,6 +500,25 @@ def create_app(
                 download_transport or alibaba_transport,
             )
         )
+    meta_api = httpx.AsyncClient(
+        timeout=settings.request_timeout_seconds,
+        transport=meta_transport,
+        limits=httpx.Limits(
+            max_connections=settings.max_upstream_connections,
+            max_keepalive_connections=settings.max_keepalive_connections,
+        ),
+    )
+    if settings.meta_configured:
+        enabled_providers.append(
+            MetaProvider(
+                settings,
+                MetaClient(settings, meta_api),
+                provider_jobs,
+                outputs,
+                references,
+                download_transport or meta_transport,
+            )
+        )
     providers = ProviderRegistry(enabled_providers)
     webhooks = WebhookDispatcher(
         settings.provider_job_db,
@@ -545,11 +577,15 @@ def create_app(
         credential_task: asyncio.Task[None] | None = None
         try:
             if not any(
-                map(credentials.enabled, ("modelark", "google", "kling", "alibaba"))
+                map(
+                    credentials.enabled,
+                    ("modelark", "google", "kling", "alibaba", "meta"),
+                )
             ):
                 logger.warning(
                     "No video provider is configured; set ARK_API_KEY, "
-                    "GEMINI_API_KEY/VERTEX_PROJECT, KLING_API_KEY, or ALIBABA_API_KEY"
+                    "GEMINI_API_KEY/VERTEX_PROJECT, KLING_API_KEY, ALIBABA_API_KEY, "
+                    "or META_API_KEY"
                 )
             if validate_startup_credentials:
                 await credentials.refresh()
@@ -591,6 +627,8 @@ def create_app(
             await kling_http.aclose()
             await alibaba_api.aclose()
             await alibaba_http.aclose()
+            await meta_api.aclose()
+            await meta_http.aclose()
 
     app = FastAPI(
         title="AI Video Studio API",
@@ -705,6 +743,7 @@ def create_app(
                 ("google", lambda: providers.providers["google"].list_models()),
                 ("kling", lambda: providers.providers["kling"].list_models()),
                 ("alibaba", lambda: providers.providers["alibaba"].list_models()),
+                ("meta", lambda: providers.providers["meta"].list_models()),
             )
             if credentials.enabled(name) and name in providers.providers
         ]
@@ -1338,6 +1377,33 @@ def create_app(
             if not isinstance(body, dict):
                 raise TranslationError("Request body must be a JSON object")
         raw, job = await alibaba_provider().native(
+            request.method, path, dict(request.query_params), body
+        )
+        if job is not None:
+            public_id = encode_video_id(job["id"], job["model"])
+            raw = {
+                **raw,
+                "proxy": {"id": public_id, "status_url": f"/v1/videos/{public_id}"},
+            }
+        return raw
+
+    def meta_provider() -> Any:
+        credentials.require("meta")
+        meta = providers.providers.get("meta")
+        if meta is None:
+            raise ProviderUnavailable("The 'meta' provider is not configured")
+        return meta
+
+    @app.get("/v1/providers/meta/{path:path}", operation_id="native_meta_get")
+    @app.post("/v1/providers/meta/{path:path}", operation_id="native_meta_post")
+    @app.delete("/v1/providers/meta/{path:path}", operation_id="native_meta_delete")
+    async def native_meta(path: str, request: Request) -> dict[str, Any]:
+        body = None
+        if request.method == "POST":
+            body = await request.json() if await request.body() else {}
+            if not isinstance(body, dict):
+                raise TranslationError("Request body must be a JSON object")
+        raw, job = await meta_provider().native(
             request.method, path, dict(request.query_params), body
         )
         if job is not None:

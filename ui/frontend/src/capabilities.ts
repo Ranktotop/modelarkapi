@@ -17,6 +17,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   google: "Google",
   kling: "Kling",
   alibaba: "Alibaba Cloud",
+  meta: "Meta",
 };
 
 const V1_PARAMETERS: Record<string, keyof ModelCapabilities> = {
