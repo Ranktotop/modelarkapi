@@ -25,6 +25,8 @@ prices:
     output_cost_per_second: 0.1
   - model: gemini-omni-1.1-flash          # researched
     output_cost_per_second: 0.1
+  - model: kling-4.5-preview              # 1080p promo $0.197/s (list $0.246/s; 480p draft $0.049/s promo / $0.066/s list)
+    output_cost_per_second: 0.197
   - model: kling-3.0
     output_cost_per_second: 0.084
   - model: kling-3.0-omni

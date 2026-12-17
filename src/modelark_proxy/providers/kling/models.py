@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from ...capabilities import (
     Constraint,
@@ -19,9 +20,12 @@ IMAGE_FORMATS = ("image/jpeg", "image/png")
 # Legacy endpoints accept images up to 10 MB, the new API up to 50 MB.
 LEGACY_IMAGE_BYTES = 10 * 1024 * 1024
 NEW_IMAGE_BYTES = 50 * 1024 * 1024
+KLING_45_IMAGE_BYTES = 30 * 1024 * 1024
 RESOLUTION_MODES = {"720p": "std", "1080p": "pro", "4k": "4k"}
 QUALITY_RESOLUTIONS = {"standard": "720p", "pro": "1080p"}
 TEXT_RATIOS = ("16:9", "9:16", "1:1")
+KLING_45_RATIOS = ("adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16")
+KLING_45_OPTIONS = ("prompt_mode",)
 
 
 @dataclass(frozen=True)
@@ -42,11 +46,41 @@ class KlingModel:
     # Served by /v1/videos/omni-video (references, video edits).
     omni: bool = False
     motion: bool = False
+    launch_stage: str = "ga"
+    ratios: tuple[str, ...] = TEXT_RATIOS
+    default_resolution: str = "720p"
+    default_ratio: str = "16:9"
+    default_seconds: int = 5
+    auto_seconds: bool = False
+    prompt_max_chars: int | None = None
+    image_max_bytes: int | None = None
+    image_prompt_required: bool = False
+    draft: bool = False
+    prompt_mode: bool = False
 
 
 MODELS: dict[str, KlingModel] = {
     model.id: model
     for model in (
+        KlingModel(
+            "kling-4.5-preview",
+            "Kling 4.5 Preview",
+            None,
+            tuple(range(3, 46)),
+            ("480p", "1080p"),
+            first_last=True,
+            launch_stage="preview",
+            ratios=KLING_45_RATIOS,
+            default_resolution="1080p",
+            default_ratio="adaptive",
+            default_seconds=5,
+            auto_seconds=True,
+            prompt_max_chars=52_000,
+            image_max_bytes=KLING_45_IMAGE_BYTES,
+            image_prompt_required=True,
+            draft=True,
+            prompt_mode=True,
+        ),
         KlingModel(
             "kling-3.0-turbo",
             "Kling 3.0 Turbo",
@@ -113,7 +147,10 @@ VIDEO_FORMATS = ("video/mp4", "video/quicktime")
 OMNI_OPTIONS = ("keep_original_sound",)
 MOTION_OPTIONS = ("character_orientation", "keep_original_sound")
 ALIASES = {
-    model.legacy_name: model.id for model in MODELS.values() if model.legacy_name
+    **{model.legacy_name: model.id for model in MODELS.values() if model.legacy_name},
+    "kling-4.5": "kling-4.5-preview",
+    "kling-v4-5": "kling-4.5-preview",
+    "kling-v4-5-preview": "kling-4.5-preview",
 }
 
 
@@ -129,21 +166,34 @@ def kling_capabilities(model_id: str) -> ModelCapabilities:
     if model.omni:
         return omni_capabilities(model)
     legacy = model.legacy_name is not None
-    image_bytes = LEGACY_IMAGE_BYTES if legacy else NEW_IMAGE_BYTES
+    image_bytes = (
+        model.image_max_bytes
+        if model.image_max_bytes is not None
+        else (LEGACY_IMAGE_BYTES if legacy else NEW_IMAGE_BYTES)
+    )
 
     def frame(role: str, minimum: int = 1) -> ReferenceSlot:
         return ReferenceSlot(
             role, ("image",), minimum, 1, max_bytes=image_bytes, formats=IMAGE_FORMATS
         )
 
+    seconds_values: tuple[Any, ...] = (
+        ("auto", *model.seconds) if model.auto_seconds else model.seconds
+    )
+    ratio_values = (
+        model.ratios if "adaptive" in model.ratios else (*model.ratios, "adaptive")
+    )
     parameters: dict[str, Param] = {
-        "seconds": Param(values=model.seconds, default=5),
-        "resolution": Param(values=model.resolutions, default="720p"),
+        "seconds": Param(values=seconds_values, default=model.default_seconds),
+        "resolution": Param(
+            values=model.resolutions, default=model.default_resolution
+        ),
         # Image-based tasks take the aspect ratio from the image ("adaptive").
-        "aspect_ratio": Param(values=(*TEXT_RATIOS, "adaptive"), default="16:9"),
-        "quality": Param(values=tuple(QUALITY_RESOLUTIONS)),
+        "aspect_ratio": Param(values=ratio_values, default=model.default_ratio),
         "watermark": Param(default=False),
     }
+    if "720p" in model.resolutions:
+        parameters["quality"] = Param(values=tuple(QUALITY_RESOLUTIONS))
     if legacy:
         parameters["negative_prompt"] = Param()
     if model.audio:
@@ -158,7 +208,8 @@ def kling_capabilities(model_id: str) -> ModelCapabilities:
     tasks: dict[str, TaskSpec] = {
         "text_to_video": TaskSpec(),
         "image_to_video": TaskSpec(
-            references=(frame("first_frame"), *steering), prompt_required=False
+            references=(frame("first_frame"), *steering),
+            prompt_required=model.image_prompt_required,
         ),
     }
     if model.first_last:
@@ -168,7 +219,7 @@ def kling_capabilities(model_id: str) -> ModelCapabilities:
                 frame("last_frame"),
                 *(steering if model.elements else ()),
             ),
-            prompt_required=False,
+            prompt_required=model.image_prompt_required,
         )
     if model.multi_shot:
         parameters["shot_mode"] = Param(
@@ -209,8 +260,10 @@ def kling_capabilities(model_id: str) -> ModelCapabilities:
     constraints = [
         Constraint(
             when={"task": ("text_to_video", "multi_shot")},
-            then={"aspect_ratio": TEXT_RATIOS},
-            message="Text-based Kling tasks support 16:9, 9:16 and 1:1",
+            then={"aspect_ratio": model.ratios},
+            message=(
+                f"Text-based {model.label} tasks support {', '.join(model.ratios)}"
+            ),
         ),
         Constraint(
             when={"task": ("image_to_video", "first_last_frame", "motion_control")},
@@ -237,16 +290,29 @@ def kling_capabilities(model_id: str) -> ModelCapabilities:
                 message=f"{model.label} renders first and last frames only at 1080p without audio",
             )
         )
+    features: dict[str, bool] = {"watermark": True}
+    if model.draft:
+        features["draft"] = True
+    provider_options: tuple[str, ...] = ()
+    if model.motion:
+        provider_options += MOTION_OPTIONS
+    if model.prompt_mode:
+        provider_options += KLING_45_OPTIONS
     return ModelCapabilities(
         provider="kling",
         family=model.id,
-        launch_stage="ga",
-        prompt_max_chars=2500 if legacy else 3072,
+        launch_stage=model.launch_stage,
+        prompt_max_chars=(
+            model.prompt_max_chars
+            if model.prompt_max_chars is not None
+            else (2500 if legacy else 3072)
+        ),
         parameters=parameters,
         tasks=tasks,
         constraints=tuple(constraints),
-        features={"watermark": True},
-        provider_options=MOTION_OPTIONS if model.motion else (),
+        features=features,
+        provider_options=provider_options,
+        native_fields=("draft_task_id",) if model.draft else (),
     )
 
 

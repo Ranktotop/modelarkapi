@@ -91,6 +91,7 @@ def test_every_offered_model_has_a_guide():
     ]
 
     assert [model for model in offered if guides.for_model(model) is None] == []
+    assert guides.for_model("kling-4.5-preview").id == "kling_4_5"
     assert guides.for_model("kling-3.0-turbo").id == "kling_3_0"
     assert guides.for_model("kling-3.0-omni").id == "kling_omni"
     assert guides.for_model("kling-2.5-turbo").id == "kling_2_x"
@@ -114,6 +115,7 @@ def test_repository_prices_match_the_longest_prefix():
         "output_cost_per_second": 0.0756
     }
     assert prices.for_model("kling-effects") == {}
+    assert prices.for_model("kling-4.5-preview") == {"output_cost_per_second": 0.197}
     assert prices.for_model("happywan") == {"output_cost_per_second": 0.082513}
     assert prices.for_model("openai/happywan-prime") == {
         "output_cost_per_second": 0.127199

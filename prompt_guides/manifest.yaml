@@ -26,6 +26,12 @@ guides:
     language: de
     updated: 2026-10-14
     models: [gemini-omni-]
+  - id: kling_4_5
+    file: kling_4_5.md
+    title: Kling 4.5 Preview Prompting Guide
+    language: de
+    updated: 2026-12-18
+    models: [kling-4.5]
   - id: kling_3_0
     file: kling_3_0.md
     title: Kling 3.0 Prompting Guide

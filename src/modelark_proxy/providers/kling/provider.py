@@ -57,6 +57,7 @@ NATIVE_PREFIXES = (
     "/v1/general/",
     "/text-to-video/",
     "/image-to-video/",
+    "/draft-to-video/",
     "/omni-video/",
     "/motion-control/",
     "/tasks",
@@ -67,6 +68,7 @@ NATIVE_EXCLUDED = ("/solutions/virtual_try_on",)
 NEW_API_KINDS = (
     "/text-to-video/",
     "/image-to-video/",
+    "/draft-to-video/",
     "/omni-video/",
     "/motion-control/",
 )
@@ -141,6 +143,12 @@ class KlingProvider:
                 param="input_reference",
             )
         model_id = canonical_model(strip_model_namespace(str(data.get("model", ""))))
+        if data.get("draft_task_id") is not None:
+            if model_id is None:
+                raise ProviderUnavailable(
+                    f"Model '{data.get('model')}' is not available on this proxy"
+                )
+            return await self._create_draft_final(model_id, data)
         virtual_tasks = (
             list(kling_capabilities(model_id).tasks)
             if model_id in VIRTUAL_MODELS
@@ -177,6 +185,15 @@ class KlingProvider:
                 code="unsupported_parameter",
                 param="provider_options",
             )
+        if "prompt_mode" in options and options["prompt_mode"] not in {
+            "director",
+            "precision",
+        }:
+            raise ContractError(
+                "provider_options.kling.prompt_mode must be 'director' or 'precision'",
+                code="invalid_request",
+                param="provider_options.kling.prompt_mode",
+            )
         request, adjustments = validate(caps, request)
         model = MODELS[model_id]
         if model.omni:
@@ -208,10 +225,109 @@ class KlingProvider:
         else:
             path = "image-to-video" if images else "text-to-video"
             created = await self._submit(
-                f"/{path}/{model_id}", self._new_body(request, images)
+                f"/{path}/{model_id}",
+                self._new_body(request, model, images, options),
             )
             upstream = {"api": "new", "task_id": created["id"]}
         return self._register(model_id, request, upstream, adjustments)
+
+    async def _create_draft_final(
+        self, model_id: str, data: dict[str, Any]
+    ) -> VideoObject:
+        """Render a 1080p final cut from a completed 480p Kling 4.5 Preview draft."""
+        model = MODELS.get(model_id)
+        if model is None or not model.draft:
+            raise ContractError(
+                f"{model_id} does not support draft_task_id",
+                code="unsupported_parameter",
+                param="draft_task_id",
+            )
+        inherited = [
+            field
+            for field in (
+                "prompt",
+                "references",
+                "seconds",
+                "duration",
+                "aspect_ratio",
+                "ratio",
+                "size",
+            )
+            if data.get(field) not in (None, "", [])
+        ]
+        if inherited:
+            raise ContractError(
+                "A Kling draft final cut inherits prompt, references, duration and "
+                f"aspect ratio from its draft; do not send {', '.join(inherited)}",
+                code="invalid_request",
+                param=inherited[0],
+            )
+        resolution = data.get("resolution")
+        if resolution is not None and str(resolution) != "1080p":
+            raise ContractError(
+                f"{model_id} renders draft final cuts at 1080p only",
+                code="unsupported_parameter",
+                param="resolution",
+            )
+        raw_ref = str(data["draft_task_id"]).strip()
+        if not raw_ref:
+            raise ContractError(
+                "draft_task_id must not be empty",
+                code="invalid_request",
+                param="draft_task_id",
+            )
+        job_id = decode_video_id(raw_ref)
+        draft_job = self.jobs.get(job_id)
+        if draft_job is not None:
+            if draft_job.get("provider") != "kling":
+                raise ContractError(
+                    f"Draft job '{job_id}' does not belong to Kling",
+                    code="reference_unavailable",
+                    param="draft_task_id",
+                )
+            if draft_job.get("status") != "completed":
+                raise ContractError(
+                    f"Draft job '{job_id}' is not completed yet",
+                    code="reference_unavailable",
+                    param="draft_task_id",
+                )
+            outputs = draft_job.get("outputs") or []
+            kling_video_id = outputs[0].get("kling_video_id") if outputs else None
+            if not kling_video_id:
+                raise ContractError(
+                    f"Draft job '{job_id}' has no Kling draft_id",
+                    code="reference_unavailable",
+                    param="draft_task_id",
+                )
+            draft_id = str(kling_video_id)
+        elif job_id.startswith("vid-"):
+            raise ContractError(
+                f"Draft job '{job_id}' not found",
+                code="reference_unavailable",
+                param="draft_task_id",
+            )
+        else:
+            draft_id = raw_ref
+
+        body: dict[str, Any] = {
+            "draft_id": draft_id,
+            "settings": {"resolution": "1080p"},
+        }
+        if data.get("watermark"):
+            body["options"] = {"watermark_info": {"enabled": True}}
+        created = await self._submit(f"/draft-to-video/{model_id}", body)
+        upstream = {"api": "new", "task_id": created["id"]}
+        job = self.jobs.create(
+            "kling",
+            model_id,
+            "draft_to_video",
+            {
+                "prompt": "",
+                "params": {"resolution": "1080p", "draft_task_id": raw_ref},
+            },
+            upstream=upstream,
+        )
+        return self.jobs.to_video(self.jobs.get(job["id"]) or job)
 
     async def _submit(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
         """Create a task under our own external ID; after a timeout, find it by it.
@@ -1088,7 +1204,12 @@ class KlingProvider:
         return body
 
     @staticmethod
-    def _new_body(request: UnifiedRequest, images: dict[str, str]) -> dict[str, Any]:
+    def _new_body(
+        request: UnifiedRequest,
+        model: KlingModel,
+        images: dict[str, str],
+        options: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         params = request.params
         prompt = request.prompt
         if (
@@ -1099,16 +1220,24 @@ class KlingProvider:
                 f"shot {index}, {shot['seconds']}, {shot['prompt']};"
                 for index, shot in enumerate(params["shots"], start=1)
             )
-        settings: dict[str, Any] = {"resolution": params.get("resolution", "720p")}
+        settings: dict[str, Any] = {
+            "resolution": params.get("resolution", model.default_resolution)
+        }
         if not images:
-            settings["aspect_ratio"] = params.get("aspect_ratio", "16:9")
-        settings["duration"] = int(params.get("seconds", 5))
+            settings["aspect_ratio"] = params.get("aspect_ratio", model.default_ratio)
+        seconds = params.get("seconds", model.default_seconds)
+        if seconds != "auto":
+            settings["duration"] = int(seconds)
+        if options and options.get("prompt_mode"):
+            settings["prompt_mode"] = options["prompt_mode"]
         body: dict[str, Any]
         if images:
             contents: list[dict[str, Any]] = []
             if prompt:
                 contents.append({"type": "prompt", "text": prompt})
             contents.append({"type": "first_frame", "url": images["first_frame"]})
+            if images.get("last_frame"):
+                contents.append({"type": "last_frame", "url": images["last_frame"]})
             body = {"contents": contents, "settings": settings}
         else:
             body = {"prompt": prompt, "settings": settings}
@@ -1341,8 +1470,13 @@ class KlingProvider:
                         "mime_type": "video/mp4" if video else "audio/mpeg",
                         "stored": True,
                         "seconds": video.get("duration") or audio.get("duration_mp3"),
-                        # Voices, lip sync and video-to-audio refer to Kling's video ID.
+                        # Voices, lip sync, video-to-audio and draft-to-video refer to Kling's video ID.
                         "kling_video_id": video.get("id"),
+                        **(
+                            {"draft_expires_at": video["expires_at"]}
+                            if video.get("expires_at") is not None
+                            else {}
+                        ),
                     }
                 )
             # Extra result images (apparel) become numbered variants of output 0.
