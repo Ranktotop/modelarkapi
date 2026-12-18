@@ -151,9 +151,16 @@ export type StudioModel = {
   virtual?: boolean;
 };
 
+export type PromptOptimizerStatus = {
+  available: boolean;
+  provider: string | null;
+  model: string | null;
+};
+
 export type StudioConfig = {
   models: StudioModel[];
   job_ttl_seconds: number;
+  prompt_optimizer?: PromptOptimizerStatus;
 };
 
 export type ProviderVideo = {

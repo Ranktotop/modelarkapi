@@ -754,10 +754,27 @@ def create_app(
             for model in models
             if isinstance(model, dict) and model.get("id")
         ]
+        opt_status: dict[str, Any] = {"available": False, "provider": None, "model": None}
+        try:
+            opt_st, opt_body = await proxy_user_json(
+                request, "GET", "/prompts/optimizer-status"
+            )
+            if opt_st == 200 and isinstance(opt_body, dict):
+                opt_status = opt_body
+        except httpx.HTTPError:
+            pass
         return {
             "models": selectable_models,
             "job_ttl_seconds": settings.job_ttl_seconds,
+            "prompt_optimizer": opt_status,
         }
+
+    @app.post("/api/prompts/optimize")
+    async def optimize_prompt(request: Request) -> JSONResponse:
+        status, body = await proxy_user_json(
+            request, "POST", "/prompts/optimize", json=await request.json(), timeout=65
+        )
+        return JSONResponse(body, status_code=status)
 
     @app.get("/api/prompt-guides/{guide_id}")
     async def prompt_guide(guide_id: str) -> JSONResponse:

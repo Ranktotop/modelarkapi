@@ -60,6 +60,7 @@ from .media import REFERENCE_SIZE_LIMITS, MediaStore, UploadTooLarge, upload_chu
 from .outputs import OutputStore
 from .model_prices import ModelPrices
 from .prompt_guides import PromptGuides
+from .prompt_optimizer import PromptOptimizer, optimizer_status
 from .provider_jobs import ProviderJobStore, purge_expired
 from .providers import (
     DEFAULT_PROVIDER,
@@ -549,6 +550,7 @@ def create_app(
         http=image_http,
         vertex_token_source=vertex_token_source,
     )
+    prompt_optimizer = PromptOptimizer(prompt_guides, image_http)
     if settings.meta_configured:
         enabled_providers.append(
             MetaProvider(
@@ -1121,6 +1123,15 @@ def create_app(
         return PlainTextResponse(
             guide.markdown(), media_type="text/markdown; charset=utf-8"
         )
+
+    @app.get("/v1/prompts/optimizer-status")
+    async def get_prompt_optimizer_status() -> dict[str, Any]:
+        return optimizer_status(active_runtime().settings)
+
+    @app.post("/v1/prompts/optimize")
+    async def optimize_prompt_route(request: Request) -> dict[str, Any]:
+        body = await json_body(request)
+        return await prompt_optimizer.optimize(active_runtime().settings, body)
 
     @app.get("/v1/litellm/config")
     async def litellm_config(

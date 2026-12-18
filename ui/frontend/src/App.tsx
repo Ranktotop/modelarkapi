@@ -31,10 +31,8 @@ import { ImageStudio } from "./ImageStudio";
 import {
   ConfirmModal,
   formatMoment,
-  GuideModal,
   JobDetailsModal,
   LitellmModal,
-  MarkdownView,
   StatusPill,
 } from "./Modals";
 import { ModelPicker } from "./ModelPicker";
@@ -294,7 +292,6 @@ function Studio({
   const pwa = usePwaInstall();
   const [workspace, setWorkspace] = useState<WorkspaceTab>(initialWorkspaceFromUrl);
   const [mobileVideoPane, setMobileVideoPane] = useState<"create" | "feed">("create");
-  const [rightTab, setRightTab] = useState<"generations" | "guide">("generations");
   const [feedView, setFeedView] = useState<"feed" | "grid">("feed");
   const [statusFilter, setStatusFilter] = useState<"all" | "completed" | "active" | "failed">("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -322,8 +319,10 @@ function Studio({
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [guideModal, setGuideModal] = useState<{ title: string; markdown: string } | null>(null);
-  const [inlineGuide, setInlineGuide] = useState<{ id: string; title: string; markdown: string } | null>(null);
+  const [optimizing, setOptimizing] = useState(false);
+  const [optLang, setOptLang] = useState<"keep" | "en">("keep");
+  const [previousPrompt, setPreviousPrompt] = useState<string | null>(null);
+  const [optSummary, setOptSummary] = useState<{ text: string; llm: string } | null>(null);
   const [litellmExport, setLitellmExport] = useState<string | null>(null);
   const [extras, setExtras] = useState<TaskExtras>(EMPTY_EXTRAS);
   const [assetRefs, setAssetRefs] = useState<AssetRef[]>([]);
@@ -372,24 +371,15 @@ function Studio({
   }, [loadJobs]);
 
   useEffect(() => {
-    if (rightTab !== "guide" || !selectedModel?.prompt_guide) return;
-    if (inlineGuide?.id === selectedModel.prompt_guide) return;
-    api<{ title: string; markdown: string }>(`/api/prompt-guides/${encodeURIComponent(selectedModel.prompt_guide)}`)
-      .then(data => setInlineGuide({ id: selectedModel.prompt_guide!, ...data }))
-      .catch(() => undefined);
-  }, [inlineGuide?.id, rightTab, selectedModel?.prompt_guide]);
-
-  useEffect(() => {
     const close = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      if (guideModal) setGuideModal(null);
-      else if (litellmExport !== null) setLitellmExport(null);
+      if (litellmExport !== null) setLitellmExport(null);
       else if (detailsJob) setDetailsJob(null);
       else if (confirming) setConfirming(false);
     };
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
-  }, [confirming, detailsJob, guideModal, litellmExport]);
+  }, [confirming, detailsJob, litellmExport]);
 
   const filteredJobs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -635,9 +625,10 @@ function Studio({
     try {
       const job = await api<Job>("/api/videos", { method: "POST", body: JSON.stringify(buildPayload()) });
       setJobs(current => [job, ...current.filter(item => item.id !== job.id)]);
-      setRightTab("generations");
       setMobileVideoPane("feed");
       setPrompt("");
+      setPreviousPrompt(null);
+      setOptSummary(null);
       setContinuationTaskId(null);
       setDraftTaskId(null);
     } catch (err) {
@@ -760,16 +751,45 @@ function Studio({
     }
   }
 
-  async function openGuideModal() {
-    if (!selectedModel?.prompt_guide) return;
+  async function optimizeVideoPrompt() {
+    if (!config.prompt_optimizer?.available) {
+      setWorkspace("settings");
+      return;
+    }
+    if (!prompt.trim() || optimizing) return;
+    setOptimizing(true);
+    setError("");
+    const before = prompt;
     try {
-      setGuideModal(
-        await api<{ title: string; markdown: string }>(
-          `/api/prompt-guides/${encodeURIComponent(selectedModel.prompt_guide)}`,
-        ),
-      );
+      const res = await api<{
+        optimized_prompt: string;
+        summary: string;
+        llm_model: string;
+      }>("/api/prompts/optimize", {
+        method: "POST",
+        body: JSON.stringify({
+          prompt: prompt.trim(),
+          model,
+          modality: "video",
+          task,
+          aspect_ratio: effectiveRatio,
+          resolution,
+          seconds: effectiveDuration,
+          generate_audio: audioSupported ? generateAudio : undefined,
+          references: allKinds,
+          target_language: optLang,
+        }),
+      });
+      setPreviousPrompt(before);
+      setPrompt(res.optimized_prompt);
+      setOptSummary({
+        text: res.summary || "Prompt auf das gewählte Modell abgestimmt.",
+        llm: res.llm_model,
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Prompt Guide konnte nicht geladen werden");
+      setError(err instanceof Error ? err.message : "Prompt-Optimierung fehlgeschlagen");
+    } finally {
+      setOptimizing(false);
     }
   }
 
@@ -951,8 +971,6 @@ function Studio({
                   onSelect={selectModel}
                   variant="card"
                   disabled={!videoModels.length}
-                  onOpenGuide={openGuideModal}
-                  hasGuide={Boolean(selectedModel?.prompt_guide)}
                 />
                 {!videoModels.length && (
                   <button
@@ -1136,6 +1154,66 @@ function Studio({
                         placeholder="Beschreibe Szene, Bewegung, Kamera, Licht und Ton …"
                         rows={5}
                       />
+                      <div className="hf-prompt-optimize-bar">
+                        <button
+                          type="button"
+                          className={`hf-optimize-btn ${!config.prompt_optimizer?.available ? "locked" : ""}`}
+                          disabled={optimizing || (Boolean(config.prompt_optimizer?.available) && !prompt.trim())}
+                          onClick={() => void optimizeVideoPrompt()}
+                          title={
+                            config.prompt_optimizer?.available
+                              ? `Prompt auf ${selectedModel?.label || "das Modell"} optimieren (${config.prompt_optimizer.model})`
+                              : "OpenAI- oder Gemini-Key unter Keys & Konto hinterlegen"
+                          }
+                        >
+                          <Icon name={config.prompt_optimizer?.available ? "wand" : "lock"} />
+                          <span>
+                            {optimizing
+                              ? "Optimiere …"
+                              : config.prompt_optimizer?.available
+                                ? "Prompt optimieren"
+                                : "Key für Optimierung"}
+                          </span>
+                        </button>
+                        <div className="hf-lang-toggle" role="group" aria-label="Zielsprache für Optimierung">
+                          <button
+                            type="button"
+                            className={optLang === "keep" ? "active" : ""}
+                            onClick={() => setOptLang("keep")}
+                            title="Eingabesprache beibehalten"
+                          >
+                            Original
+                          </button>
+                          <button
+                            type="button"
+                            className={optLang === "en" ? "active" : ""}
+                            onClick={() => setOptLang("en")}
+                            title="Auf Englisch optimieren"
+                          >
+                            EN
+                          </button>
+                        </div>
+                      </div>
+                      {optSummary && (
+                        <div className="hf-optimize-banner">
+                          <span>
+                            <strong>{optSummary.llm}:</strong> {optSummary.text}
+                          </span>
+                          {previousPrompt !== null && (
+                            <button
+                              type="button"
+                              className="hf-text-btn"
+                              onClick={() => {
+                                setPrompt(previousPrompt);
+                                setPreviousPrompt(null);
+                                setOptSummary(null);
+                              }}
+                            >
+                              Rückgängig
+                            </button>
+                          )}
+                        </div>
+                      )}
                       <p className="hf-prompt-hint">
                         <Icon name="spark" />
                         <span>{promptHintFor(provider)}</span>
@@ -1347,96 +1425,64 @@ function Studio({
           <section className="hf-feed-panel">
             <div className="hf-canvas-toolbar">
               <div className="hf-toolbar-left">
-                <button
-                  type="button"
-                  className={`hf-toolbar-tab ${rightTab === "generations" ? "active" : ""}`}
-                  onClick={() => setRightTab("generations")}
-                >
+                <span className="hf-toolbar-tab active">
                   <Icon name="folder" />
                   Meine Generierungen
                   <em className="hf-count-chip">{jobs.length}</em>
-                </button>
-                <button
-                  type="button"
-                  className={`hf-toolbar-tab ${rightTab === "guide" ? "active" : ""}`}
-                  onClick={() => setRightTab("guide")}
-                  disabled={!selectedModel?.prompt_guide}
-                >
-                  <Icon name="book" />
-                  Prompt Guide
-                </button>
+                </span>
               </div>
 
-              {rightTab === "generations" && (
-                <div className="hf-toolbar-right">
-                  <div className="hf-search-box compact">
-                    <Icon name="search" />
-                    <input
-                      value={searchQuery}
-                      onChange={event => setSearchQuery(event.target.value)}
-                      placeholder="Suchen …"
-                      aria-label="Generierungen durchsuchen"
-                    />
-                  </div>
-                  <div className="hf-segmented compact" role="tablist" aria-label="Statusfilter">
-                    {(
-                      [
-                        ["all", "Alle"],
-                        ["completed", "Fertig"],
-                        ["active", "Aktiv"],
-                        ["failed", "Fehler"],
-                      ] as const
-                    ).map(([id, label]) => (
-                      <button
-                        type="button"
-                        key={id}
-                        className={statusFilter === id ? "active" : ""}
-                        onClick={() => setStatusFilter(id)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="hf-segmented compact" role="tablist" aria-label="Ansicht">
-                    <button
-                      type="button"
-                      className={feedView === "feed" ? "active" : ""}
-                      onClick={() => setFeedView("feed")}
-                      title="Detail-Feed"
-                    >
-                      <Icon name="list" />
-                    </button>
-                    <button
-                      type="button"
-                      className={feedView === "grid" ? "active" : ""}
-                      onClick={() => setFeedView("grid")}
-                      title="Galerie-Raster"
-                    >
-                      <Icon name="grid" />
-                    </button>
-                  </div>
+              <div className="hf-toolbar-right">
+                <div className="hf-search-box compact">
+                  <Icon name="search" />
+                  <input
+                    value={searchQuery}
+                    onChange={event => setSearchQuery(event.target.value)}
+                    placeholder="Suchen …"
+                    aria-label="Generierungen durchsuchen"
+                  />
                 </div>
-              )}
+                <div className="hf-segmented compact" role="tablist" aria-label="Statusfilter">
+                  {(
+                    [
+                      ["all", "Alle"],
+                      ["completed", "Fertig"],
+                      ["active", "Aktiv"],
+                      ["failed", "Fehler"],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      type="button"
+                      key={id}
+                      className={statusFilter === id ? "active" : ""}
+                      onClick={() => setStatusFilter(id)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div className="hf-segmented compact" role="tablist" aria-label="Ansicht">
+                  <button
+                    type="button"
+                    className={feedView === "feed" ? "active" : ""}
+                    onClick={() => setFeedView("feed")}
+                    title="Detail-Feed"
+                  >
+                    <Icon name="list" />
+                  </button>
+                  <button
+                    type="button"
+                    className={feedView === "grid" ? "active" : ""}
+                    onClick={() => setFeedView("grid")}
+                    title="Galerie-Raster"
+                  >
+                    <Icon name="grid" />
+                  </button>
+                </div>
+              </div>
             </div>
 
-            {rightTab === "guide" ? (
-              <div className="hf-inline-guide">
-                {inlineGuide ? (
-                  <>
-                    <div className="hf-inline-guide-head">
-                      <span className="hf-modal-eyebrow">PROMPT GUIDE · {selectedModel?.label}</span>
-                      <h2>{inlineGuide.title}</h2>
-                    </div>
-                    <MarkdownView markdown={inlineGuide.markdown} />
-                  </>
-                ) : (
-                  <div className="hf-feed-empty">
-                    <div className="hf-empty-icon"><Icon name="book" /></div>
-                    <h3>Prompt Guide wird geladen …</h3>
-                  </div>
-                )}
-              </div>
-            ) : filteredJobs.length > 0 ? (
+            {filteredJobs.length > 0 ? (
               <div className={`hf-feed-scroll view-${feedView}`}>
                 {filteredJobs.map(job => {
                   const jobCaps = capabilitiesOf(job);
@@ -1655,6 +1701,7 @@ function Studio({
         <main className="hf-main-full">
           <ImageStudio
             models={imageModels}
+            promptOptimizer={config.prompt_optimizer}
             onAnimateImage={(url, srcPrompt) => void animateImage(url, srcPrompt)}
             onSelectDetails={job => setDetailsJob(job)}
             onSwitchToVideo={() => setWorkspace("video")}
@@ -1752,7 +1799,6 @@ function Studio({
         </button>
       </nav>
 
-      {guideModal && <GuideModal guide={guideModal} onClose={() => setGuideModal(null)} />}
       {litellmExport !== null && <LitellmModal yaml={litellmExport} onClose={() => setLitellmExport(null)} />}
       {confirming && (
         <ConfirmModal

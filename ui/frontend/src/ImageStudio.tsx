@@ -7,12 +7,13 @@ import {
   providerLabel,
 } from "./capabilities";
 import { Icon } from "./icons";
-import { ConfirmModal, GuideModal, StatusPill } from "./Modals";
+import { ConfirmModal, StatusPill } from "./Modals";
 import { ModelPicker } from "./ModelPicker";
-import type { Job, Reference, StudioModel } from "./types";
+import type { Job, PromptOptimizerStatus, Reference, StudioModel } from "./types";
 
 type ImageStudioProps = {
   models: StudioModel[];
+  promptOptimizer?: PromptOptimizerStatus;
   onAnimateImage: (imageUrl: string, prompt: string) => void;
   onSelectDetails: (job: Job) => void;
   onSwitchToVideo: () => void;
@@ -29,6 +30,7 @@ const UPCOMING_IMAGE_MODELS = [
 
 export function ImageStudio({
   models,
+  promptOptimizer,
   onAnimateImage,
   onSelectDetails,
   onSwitchToVideo,
@@ -49,7 +51,10 @@ export function ImageStudio({
   const [uploading, setUploading] = useState(false);
   const [creating, setCreating] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const [guideModal, setGuideModal] = useState<{ title: string; markdown: string } | null>(null);
+  const [optimizing, setOptimizing] = useState(false);
+  const [optLang, setOptLang] = useState<"keep" | "en">("keep");
+  const [previousPrompt, setPreviousPrompt] = useState<string | null>(null);
+  const [optSummary, setOptSummary] = useState<{ text: string; llm: string } | null>(null);
   const [error, setError] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -82,16 +87,43 @@ export function ImageStudio({
     setBatchSize(1);
   }, [models]);
 
-  async function openGuide() {
-    if (!selectedModel?.prompt_guide) return;
+  async function optimizeImagePrompt() {
+    if (!promptOptimizer?.available) {
+      onOpenSettings?.();
+      return;
+    }
+    if (!prompt.trim() || optimizing) return;
+    setOptimizing(true);
+    setError("");
+    const before = prompt;
     try {
-      setGuideModal(
-        await api<{ title: string; markdown: string }>(
-          `/api/prompt-guides/${encodeURIComponent(selectedModel.prompt_guide)}`,
-        ),
-      );
+      const res = await api<{
+        optimized_prompt: string;
+        summary: string;
+        llm_model: string;
+      }>("/api/prompts/optimize", {
+        method: "POST",
+        body: JSON.stringify({
+          prompt: prompt.trim(),
+          model: modelId,
+          modality: "image",
+          task,
+          aspect_ratio: ratio,
+          resolution,
+          references: references.map(() => "image"),
+          target_language: optLang,
+        }),
+      });
+      setPreviousPrompt(before);
+      setPrompt(res.optimized_prompt);
+      setOptSummary({
+        text: res.summary || "Prompt auf das gewählte Bildmodell abgestimmt.",
+        llm: res.llm_model,
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Prompt Guide konnte nicht geladen werden");
+      setError(err instanceof Error ? err.message : "Prompt-Optimierung fehlgeschlagen");
+    } finally {
+      setOptimizing(false);
     }
   }
 
@@ -177,6 +209,8 @@ export function ImageStudio({
       const job = await api<Job>("/api/images", { method: "POST", body: JSON.stringify(payload) });
       setJobs(current => [job, ...current.filter(item => item.id !== job.id)]);
       setPrompt("");
+      setPreviousPrompt(null);
+      setOptSummary(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Bildgenerierung fehlgeschlagen");
     } finally {
@@ -205,17 +239,6 @@ export function ImageStudio({
           {!hasModels && <span className="hf-badge status-preview">ARCHITEKTUR BEREIT</span>}
         </div>
         <div className="hf-toolbar-right">
-          {selectedModel?.prompt_guide && (
-            <button
-              type="button"
-              className="hf-outline-btn"
-              onClick={() => void openGuide()}
-              title="Prompt Guide für dieses Bildmodell öffnen"
-            >
-              <Icon name="book" />
-              <span>Prompt Guide</span>
-            </button>
-          )}
           <div className="hf-segmented compact" role="tablist" aria-label="Status filtern">
             <button type="button" className={filterStatus === "all" ? "active" : ""} onClick={() => setFilterStatus("all")}>
               Alle
@@ -334,6 +357,26 @@ export function ImageStudio({
       <div className="hf-floating-dock-anchor">
         <div className={`hf-floating-dock ${!hasModels ? "standby" : ""}`}>
           {error && <div className="hf-dock-error">{error}</div>}
+          {optSummary && (
+            <div className="hf-optimize-banner dock">
+              <span>
+                <strong>{optSummary.llm}:</strong> {optSummary.text}
+              </span>
+              {previousPrompt !== null && (
+                <button
+                  type="button"
+                  className="hf-text-btn"
+                  onClick={() => {
+                    setPrompt(previousPrompt);
+                    setPreviousPrompt(null);
+                    setOptSummary(null);
+                  }}
+                >
+                  Rückgängig
+                </button>
+              )}
+            </div>
+          )}
           {references.length > 0 && (
             <div className="hf-dock-refs">
               {references.map(ref => (
@@ -452,6 +495,38 @@ export function ImageStudio({
                     </select>
                   </label>
                 )}
+                <button
+                  type="button"
+                  className={`hf-dock-pill optimize-pill ${!promptOptimizer?.available ? "locked" : ""}`}
+                  disabled={!hasModels || optimizing || (Boolean(promptOptimizer?.available) && !prompt.trim())}
+                  onClick={() => void optimizeImagePrompt()}
+                  title={
+                    promptOptimizer?.available
+                      ? `Prompt auf ${selectedModel?.label || "das Bildmodell"} optimieren (${promptOptimizer.model})`
+                      : "OpenAI- oder Gemini-Key unter Keys & Konto hinterlegen"
+                  }
+                >
+                  <Icon name={promptOptimizer?.available ? "wand" : "lock"} />
+                  <span>{optimizing ? "Optimiere …" : "Optimieren"}</span>
+                </button>
+                <div className="hf-lang-toggle compact" role="group" aria-label="Zielsprache">
+                  <button
+                    type="button"
+                    className={optLang === "keep" ? "active" : ""}
+                    onClick={() => setOptLang("keep")}
+                    title="Eingabesprache beibehalten"
+                  >
+                    Orig
+                  </button>
+                  <button
+                    type="button"
+                    className={optLang === "en" ? "active" : ""}
+                    onClick={() => setOptLang("en")}
+                    title="Auf Englisch optimieren"
+                  >
+                    EN
+                  </button>
+                </div>
                 <div className="hf-dock-pill stepper-pill" title="Anzahl Bilder">
                   <button
                     type="button"
@@ -505,7 +580,6 @@ export function ImageStudio({
           onConfirm={() => void generate()}
         />
       )}
-      {guideModal && <GuideModal guide={guideModal} onClose={() => setGuideModal(null)} />}
     </div>
   );
 }

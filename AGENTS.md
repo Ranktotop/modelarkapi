@@ -24,3 +24,20 @@
 - Prefer health checks and the read-only
   `/v1/real-human/configuration` endpoint before any asset or generation test.
 - Run a paid or biometric live test only when the user explicitly requests it.
+
+## Proactive model freshness check
+
+- Before starting a new revision or feature round, check `last_checked_at` in
+  `tasks/model_catalog_check.yaml`.
+- If the last check was **more than 7 days ago** (or when adding/touching a
+  provider), run a free, read-only model catalog check across the configured
+  providers (video, image, and prompt-optimizer LLMs) via official primary
+  documentation and/or free `GET /models` endpoints.
+- Always default lightweight helper tasks (such as UI prompt optimization) to
+  the **newest lightweight tier** of each provider's current generation (e.g.,
+  OpenAI's latest **Luna** tier, Google's latest **Hydrogen** / lightweight
+  Gemini tier, Anthropic's latest **Haiku** tier).
+- Proactively propose concrete model upgrades to the user whenever newer
+  generations or versions are found, and update `tasks/model_catalog_check.yaml`
+  in the same commit so subsequent sessions know when the catalog was last
+  verified.

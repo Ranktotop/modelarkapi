@@ -3832,3 +3832,118 @@ svg {
     grid-template-columns: 1fr;
   }
 }
+
+/* --- Prompt Optimizer Controls (Video & Image) ---------------------------- */
+
+.hf-prompt-optimize-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--border);
+}
+
+.hf-optimize-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(209, 254, 23, 0.34);
+  background: rgba(209, 254, 23, 0.1);
+  color: var(--lime);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, opacity 0.15s;
+}
+
+.hf-optimize-btn:hover:not(:disabled) {
+  background: rgba(209, 254, 23, 0.2);
+}
+
+.hf-optimize-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.hf-optimize-btn.locked,
+.hf-dock-pill.optimize-pill.locked {
+  border-color: var(--border-strong);
+  background: var(--subtle);
+  color: var(--text-muted);
+}
+
+.hf-dock-pill.optimize-pill {
+  cursor: pointer;
+  border-color: rgba(209, 254, 23, 0.34);
+  background: rgba(209, 254, 23, 0.1);
+  color: var(--lime);
+}
+
+.hf-dock-pill.optimize-pill:hover:not(:disabled) {
+  background: rgba(209, 254, 23, 0.2);
+}
+
+.hf-dock-pill.optimize-pill:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.hf-lang-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  flex: none;
+}
+
+.hf-lang-toggle button {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.hf-lang-toggle.compact button {
+  padding: 4px 7px;
+  height: 26px;
+}
+
+.hf-lang-toggle button.active {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text);
+}
+
+.hf-optimize-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  margin: 0 8px 6px;
+  border-radius: 9px;
+  background: rgba(209, 254, 23, 0.08);
+  border: 1px solid rgba(209, 254, 23, 0.24);
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+
+.hf-optimize-banner strong {
+  color: var(--lime);
+  font-weight: 600;
+}
+
+.hf-optimize-banner.dock {
+  margin: 0 0 8px;
+}

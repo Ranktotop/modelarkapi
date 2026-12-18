@@ -1,0 +1,40 @@
+# Tracks the last read-only check of provider model catalogs (video, image, and optimizer LLMs).
+# Agents check `last_checked_at` before new revisions per AGENTS.md.
+last_checked_at: "2026-12-18"
+check_interval_days: 7
+
+prompt_optimizer_defaults:
+  openai:
+    model: gpt-6-luna
+    tier: lightweight_latest
+    notes: "Latest OpenAI Luna generation (released 2026-09, 1.05M context, low reasoning effort)."
+  google:
+    model: gemini-4-hydrogen
+    tier: lightweight_latest
+    notes: "Fastest & lightest model of the Gemini 4 family (live verified in GET /v1beta/models)."
+
+providers:
+  modelark:
+    video: [dreamina-seedance-2-5-260628, dreamina-seedance-2-0-fast-260128]
+    image: [dola-seedream-5-5-261028, dola-seedream-5-0-pro-260628, dola-seedream-5-0-flash-260915, seedream-4-5-251128]
+    notes: "Seedream 5.5/5.0/4.5 visible in ListModelActivations (awaiting console activation)."
+  google:
+    video: [veo-3.1-generate-001, veo-3.1-fast-generate-001, veo-3.1-lite-generate-001, gemini-omni-1.1-flash-preview, gemini-omni-flash-preview]
+    image: [gemini-nano-banana-3, gemini-nano-banana-2.1, gemini-3-pro-image, gemini-3.1-flash-lite-image]
+    upgrade_candidates: [gemini-omni-1.2-flash]
+    notes: "Live verified via GEMINI_API_KEY; gemini-omni-1.2-flash appeared in GET /v1beta/models."
+  kling:
+    video: [kling-4.5-preview, kling-3.0, kling-3.0-turbo, kling-3.0-omni, kling-2.6, kling-2.5-turbo, kling-o1]
+    image: [kling-image-v3, kling-image-v3-omni, kling-image-o1]
+  alibaba:
+    video: [happywan, happywan-prime]
+    image: []
+    notes: "Live verified in eu-central-1; no image models listed in Frankfurt workspace yet."
+  meta:
+    video: [muse-video-2.0]
+    image: [muse-image-2.0]
+    notes: "Live verified via GET https://api.meta.ai/v1/models."
+  openai:
+    video: []
+    image: [gpt-image-2.6-sunburst, gpt-image-2.6-flare]
+    optimizer_llm: gpt-6-luna

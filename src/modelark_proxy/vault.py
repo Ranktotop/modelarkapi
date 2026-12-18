@@ -220,7 +220,7 @@ PROVIDER_SPECS: dict[str, ProviderSpec] = {
     "openai": ProviderSpec(
         id="openai",
         label="OpenAI",
-        description="Vorbereitet für GPT Image (neueste Generation).",
+        description="Ein Zugang für GPT Image 2.6 (Bild) und KI-Prompt-Optimierung (gpt-6-luna).",
         modalities=("image",),
         fields=(
             ProviderFieldSpec(
