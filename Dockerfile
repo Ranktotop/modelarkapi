@@ -11,7 +11,7 @@ COPY model_prices.yaml ./
 RUN pip install --no-cache-dir .
 
 RUN useradd --create-home --uid 10001 appuser \
-    && mkdir -p /app/data/references /app/state \
+    && mkdir -p /app/data/references /app/data/outputs /app/state \
     && chown -R appuser:appuser /app
 USER appuser
 
