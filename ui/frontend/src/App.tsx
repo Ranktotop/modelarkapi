@@ -2,7 +2,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "re
 import { api } from "./api";
 import { AssetLibrary } from "./AssetLibrary";
 import type { AssetRef } from "./AssetLibrary";
-import { loginBackground, logoWhite } from "./assets";
+import { loginBackground } from "./assets";
 import { AssetsWorkspace } from "./AssetsWorkspace";
 import {
   availableModes,
@@ -158,7 +158,7 @@ function Login({ onSuccess }: { onSuccess: () => Promise<boolean> }) {
       <form className="hf-login-card" onSubmit={submit}>
         <div className="hf-login-brand">
           <div className="hf-login-logo">
-            <img src={logoWhite} alt="Marc Meese" />
+            <img src="/icons/icon-192.png?v=2" alt="AI Studio" />
           </div>
           <h1>AI Studio</h1>
           <p>Melde dich an, um Video- und Bildgenerierungen zu starten.</p>
@@ -821,7 +821,7 @@ function Studio({
             title="Marc Meese"
           >
             <span className="hf-brand-badge">
-              <img src={logoWhite} alt="Marc Meese" />
+              <img src="/icons/icon-192.png?v=2" alt="AI Studio" />
             </span>
             <strong>AI Studio</strong>
           </a>

@@ -1,8 +1,10 @@
 const CACHE_PREFIX = "ai-studio-shell-";
-const CACHE_NAME = `${CACHE_PREFIX}v1`;
+const CACHE_NAME = `${CACHE_PREFIX}v2`;
 const SHELL_URLS = [
   "/",
   "/manifest.webmanifest",
+  "/favicon.ico",
+  "/icons/favicon-32.png",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
   "/icons/apple-touch-icon.png",
