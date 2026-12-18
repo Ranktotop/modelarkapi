@@ -897,10 +897,29 @@ function Studio({
             <Icon name="code" />
             <span>LiteLLM</span>
           </button>
-          <span className="hf-retention-chip" title="Ergebnisse werden nach 24 Stunden automatisch gelöscht">
-            <i />
-            <span>24h Speicher</span>
-          </span>
+          {(() => {
+            const hours = Math.max(
+              1,
+              Math.round((config?.job_ttl_seconds || 86400) / 3600),
+            );
+            const label =
+              hours >= 48 && hours % 24 === 0
+                ? `${hours / 24} Tage`
+                : `${hours}h`;
+            const sourceHint =
+              config?.retention?.media_source === "ui"
+                ? "Admin-Einstellung"
+                : "ENV-Standard";
+            return (
+              <span
+                className="hf-retention-chip"
+                title={`Generierte Medien werden nach ${label} automatisch gelöscht (${sourceHint})`}
+              >
+                <i />
+                <span>{label} Speicher</span>
+              </span>
+            );
+          })()}
           <button type="button" className="hf-icon-btn" onClick={logout} title="Abmelden" aria-label="Abmelden">
             <Icon name="logout" />
           </button>

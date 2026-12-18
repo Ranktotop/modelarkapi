@@ -336,3 +336,98 @@ def test_vault_aad_prevents_ciphertext_swap(tmp_path: Path):
     with pytest.raises(Exception):
         vault.build_effective_settings(u2["id"])
     vault.close()
+
+
+@pytest.mark.asyncio
+async def test_retention_settings_admin_override_and_env_fallback(tmp_path: Path):
+    master_key = "master-key-" + "x" * 32
+    settings = Settings(
+        proxy_api_key=master_key,
+        require_proxy_api_key=True,
+        vault_master_key="r" * 40,
+        media_dir=tmp_path / "refs",
+        media_ttl_seconds=86_400,
+        provider_job_db=tmp_path / "provider-jobs.db",
+        provider_job_ttl_seconds=172_800,
+        asset_job_db=tmp_path / "asset-jobs.db",
+        output_dir=tmp_path / "outputs",
+    )
+    app = create_app(settings, validate_startup_credentials=False)
+    server_hdr = {"Authorization": f"Bearer {master_key}"}
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        # 1. Default state falls back to ENV
+        res = await client.get("/v1/vault/settings/retention", headers=server_hdr)
+        assert res.status_code == 200
+        body = res.json()
+        assert body["media_source"] == "env"
+        assert body["reference_source"] == "env"
+        assert body["media_retention_override_hours"] is None
+        assert body["effective_proxy_job_hours"] == 48
+        assert body["effective_reference_hours"] == 24
+
+        # Create a regular user and a job to verify live recalculation + RBAC
+        u_resp = await client.post(
+            "/v1/vault/users",
+            headers=server_hdr,
+            json={"username": "bob", "password": "bob-password-123", "role": "user"},
+        )
+        assert u_resp.status_code == 200
+        bob_id = u_resp.json()["id"]
+
+        job = app.state.provider_jobs.create("meta", "muse-video-2.0", "text_to_video", {})
+        original_exp = job["expires_at"]
+
+        # Non-admin can read, but cannot update
+        bob_hdr = {**server_hdr, "X-Studio-User-Id": bob_id}
+        assert (await client.get("/v1/vault/settings/retention", headers=bob_hdr)).status_code == 200
+        assert (
+            await client.put(
+                "/v1/vault/settings/retention",
+                headers=bob_hdr,
+                json={"media_retention_hours": 168},
+            )
+        ).status_code == 403
+
+        # Validation bounds
+        bad = await client.put(
+            "/v1/vault/settings/retention",
+            headers=server_hdr,
+            json={"media_retention_hours": 0},
+        )
+        assert bad.status_code == 400
+
+        # 2. Admin sets UI override to 7 days (168h) and references to 72h
+        upd = await client.put(
+            "/v1/vault/settings/retention",
+            headers=server_hdr,
+            json={"media_retention_hours": 168, "reference_retention_hours": 72},
+        )
+        assert upd.status_code == 200
+        ub = upd.json()
+        assert ub["media_source"] == "ui"
+        assert ub["reference_source"] == "ui"
+        assert ub["effective_proxy_job_hours"] == 168
+        assert ub["effective_reference_hours"] == 72
+        assert app.state.provider_jobs.ttl_seconds == 168 * 3600
+        assert app.state.media.ttl_seconds == 72 * 3600
+        recalculated = app.state.provider_jobs.get(job["id"])
+        assert recalculated is not None
+        assert recalculated["expires_at"] > original_exp
+
+        # 3. Reset back to ENV fallback via null
+        rst = await client.put(
+            "/v1/vault/settings/retention",
+            headers=server_hdr,
+            json={"media_retention_hours": None, "reference_retention_hours": None},
+        )
+        assert rst.status_code == 200
+        rb = rst.json()
+        assert rb["media_source"] == "env"
+        assert rb["reference_source"] == "env"
+        assert rb["effective_proxy_job_hours"] == 48
+        assert rb["effective_reference_hours"] == 24
+        assert app.state.provider_jobs.ttl_seconds == 172_800
+        assert app.state.media.ttl_seconds == 86_400

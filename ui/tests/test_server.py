@@ -269,7 +269,8 @@ async def test_ui_keeps_ui_only_fields_out_of_the_proxy_request(
         )
         jobs = await client.get("/api/videos")
 
-    upstream = json.loads(captured[0].content)
+    video_req = next(req for req in captured if req.method == "POST" and req.url.path.endswith("/videos"))
+    upstream = json.loads(video_req.content)
     assert "ui_mode" not in upstream
     assert "ui_references" not in upstream
     assert upstream["prompt"] == "A small test scene"

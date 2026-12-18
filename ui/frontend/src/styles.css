@@ -4183,3 +4183,41 @@ svg {
 .hf-optimize-banner.dock {
   margin: 0 0 8px;
 }
+
+/* --- Retention Settings Presets ------------------------------------------- */
+
+.hf-retention-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hf-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hf-preset-chip {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--subtle);
+  color: var(--text-dim);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.hf-preset-chip:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.hf-preset-chip.active {
+  background: var(--lime-soft);
+  border-color: rgba(209, 254, 23, 0.36);
+  color: var(--lime);
+}

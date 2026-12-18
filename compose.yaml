@@ -32,13 +32,14 @@ services:
       VAULT_MASTER_KEY: ${VAULT_MASTER_KEY:-}
       ASSET_JOB_DB: /app/state/proxy-jobs.db
       PROVIDER_JOB_DB: /app/state/provider-jobs.db
-      OUTPUT_DIR: /app/state/outputs
+      OUTPUT_DIR: /app/data/outputs
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
       REQUIRE_PROXY_API_KEY: "true"
     ports:
       - "5192:8080"
     volumes:
       - reference_media:/app/data/references
+      - output_media:/app/data/outputs
       - server_state:/app/state
       - ./secrets:/app/secrets:ro
     healthcheck:
@@ -92,6 +93,7 @@ services:
 
 volumes:
   reference_media:
+  output_media:
   server_state:
   ui_state:
 

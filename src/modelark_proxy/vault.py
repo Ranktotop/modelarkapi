@@ -32,6 +32,10 @@ logger = logging.getLogger(__name__)
 TOKEN_PREFIX = "msk_"
 VALID_SCOPES = ("rest", "mcp")
 VALID_ROLES = ("admin", "user")
+RETENTION_MIN_HOURS = 1
+RETENTION_MAX_HOURS = 8760
+_SETTING_MEDIA_RETENTION_HOURS = "media_retention_hours"
+_SETTING_REFERENCE_RETENTION_HOURS = "reference_retention_hours"
 
 
 @dataclass(frozen=True)
@@ -384,6 +388,11 @@ class VaultStore:
                     revoked_at INTEGER,
                     created_at INTEGER NOT NULL,
                     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS system_settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL,
+                    updated_at INTEGER NOT NULL
                 );
                 """
             )
@@ -1029,3 +1038,90 @@ class VaultStore:
             "updated_at": row["user_updated_at"],
         }
         return user, self._serialize_token(row)
+
+    # --- System settings (admin-managed, ENV fallback when unset) -----------
+
+    def get_setting(self, key: str) -> str | None:
+        with self.lock:
+            row = self.connection.execute(
+                "SELECT value FROM system_settings WHERE key = ?", (key,)
+            ).fetchone()
+        return str(row["value"]) if row is not None else None
+
+    def set_setting(self, key: str, value: str | None) -> None:
+        now = int(time.time())
+        with self.lock, self.connection:
+            if value is None:
+                self.connection.execute(
+                    "DELETE FROM system_settings WHERE key = ?", (key,)
+                )
+            else:
+                self.connection.execute(
+                    """
+                    INSERT INTO system_settings (key, value, updated_at)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(key) DO UPDATE SET
+                        value = excluded.value,
+                        updated_at = excluded.updated_at
+                    """,
+                    (key, value, now),
+                )
+
+    @staticmethod
+    def _parse_optional_hours(raw: Any, label: str) -> int | None:
+        if raw is None or raw == "":
+            return None
+        if isinstance(raw, bool):
+            raise VaultError(f"{label} muss eine ganze Zahl in Stunden sein", 400)
+        try:
+            hours = int(raw)
+        except (TypeError, ValueError) as exc:
+            raise VaultError(f"{label} muss eine ganze Zahl in Stunden sein", 400) from exc
+        if hours < RETENTION_MIN_HOURS or hours > RETENTION_MAX_HOURS:
+            raise VaultError(
+                f"{label} muss zwischen {RETENTION_MIN_HOURS} und {RETENTION_MAX_HOURS} Stunden liegen",
+                400,
+            )
+        return hours
+
+    def get_retention_overrides(self) -> dict[str, int | None]:
+        def _load(key: str) -> int | None:
+            raw = self.get_setting(key)
+            if raw is None:
+                return None
+            try:
+                val = int(raw)
+                return val if RETENTION_MIN_HOURS <= val <= RETENTION_MAX_HOURS else None
+            except ValueError:
+                return None
+
+        return {
+            "media_retention_hours": _load(_SETTING_MEDIA_RETENTION_HOURS),
+            "reference_retention_hours": _load(_SETTING_REFERENCE_RETENTION_HOURS),
+        }
+
+    def set_retention_overrides(
+        self,
+        *,
+        media_retention_hours: Any = None,
+        reference_retention_hours: Any = None,
+        update_media: bool = False,
+        update_reference: bool = False,
+    ) -> dict[str, int | None]:
+        if update_media:
+            parsed_media = self._parse_optional_hours(
+                media_retention_hours, "Aufbewahrung generierter Medien"
+            )
+            self.set_setting(
+                _SETTING_MEDIA_RETENTION_HOURS,
+                None if parsed_media is None else str(parsed_media),
+            )
+        if update_reference:
+            parsed_ref = self._parse_optional_hours(
+                reference_retention_hours, "Aufbewahrung von Referenz-Uploads"
+            )
+            self.set_setting(
+                _SETTING_REFERENCE_RETENTION_HOURS,
+                None if parsed_ref is None else str(parsed_ref),
+            )
+        return self.get_retention_overrides()

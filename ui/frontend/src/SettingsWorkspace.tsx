@@ -2,7 +2,13 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import { Icon, ProviderMark } from "./icons";
 import { formatMoment } from "./Modals";
-import type { AdminUser, SessionUser, VaultProviderEntry, VaultToken } from "./types";
+import type {
+  AdminUser,
+  RetentionSettings,
+  SessionUser,
+  VaultProviderEntry,
+  VaultToken,
+} from "./types";
 
 type SettingsWorkspaceProps = {
   user: SessionUser | null;
@@ -56,6 +62,12 @@ export function SettingsWorkspace({ user, onConfigChanged }: SettingsWorkspacePr
   const [newUserEnvFallback, setNewUserEnvFallback] = useState(false);
   const [creatingUser, setCreatingUser] = useState(false);
 
+  // Admin retention settings state
+  const [retention, setRetention] = useState<RetentionSettings | null>(null);
+  const [mediaRetentionInput, setMediaRetentionInput] = useState("24");
+  const [refRetentionInput, setRefRetentionInput] = useState("24");
+  const [savingRetention, setSavingRetention] = useState(false);
+
   const loadAll = useCallback(async () => {
     setError("");
     setLoading(true);
@@ -70,8 +82,14 @@ export function SettingsWorkspace({ user, onConfigChanged }: SettingsWorkspacePr
       setProviders(provRes.data || []);
       setTokens(tokRes.data || []);
       if (isAdmin) {
-        const usersRes = await api<{ data: AdminUser[] }>("/api/admin/users");
+        const [usersRes, retRes] = await Promise.all([
+          api<{ data: AdminUser[] }>("/api/admin/users"),
+          api<RetentionSettings>("/api/settings/retention"),
+        ]);
         setUsers(usersRes.data || []);
+        setRetention(retRes);
+        setMediaRetentionInput(String(retRes.media_retention_hours));
+        setRefRetentionInput(String(retRes.reference_retention_hours));
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Einstellungen konnten nicht geladen werden");
@@ -284,6 +302,70 @@ export function SettingsWorkspace({ user, onConfigChanged }: SettingsWorkspacePr
       setUsers(curr => curr.filter(u => u.id !== target.id));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Benutzer konnte nicht gelöscht werden");
+    }
+  }
+
+  function formatHoursHint(raw: string): string {
+    const val = Number(raw);
+    if (!Number.isFinite(val) || val < 1) return "";
+    if (val < 24) return `${val} Std.`;
+    if (val % 24 === 0) {
+      const days = val / 24;
+      return days === 1 ? "1 Tag" : `${days} Tage`;
+    }
+    return `${(val / 24).toFixed(1).replace(".", ",")} Tage`;
+  }
+
+  async function saveRetention(event: FormEvent) {
+    event.preventDefault();
+    setSavingRetention(true);
+    setError("");
+    setNotice("");
+    try {
+      const mediaHours = Number(mediaRetentionInput);
+      const refHours = Number(refRetentionInput);
+      const updated = await api<RetentionSettings>("/api/admin/settings/retention", {
+        method: "PUT",
+        body: JSON.stringify({
+          media_retention_hours: Number.isFinite(mediaHours) ? Math.round(mediaHours) : null,
+          reference_retention_hours: Number.isFinite(refHours) ? Math.round(refHours) : null,
+        }),
+      });
+      setRetention(updated);
+      setMediaRetentionInput(String(updated.media_retention_hours));
+      setRefRetentionInput(String(updated.reference_retention_hours));
+      setNotice(
+        `Aufbewahrungsdauer gespeichert (Medien: ${formatHoursHint(String(updated.media_retention_hours))}, Uploads: ${formatHoursHint(String(updated.reference_retention_hours))}).`,
+      );
+      await onConfigChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Aufbewahrungsdauer konnte nicht gespeichert werden");
+    } finally {
+      setSavingRetention(false);
+    }
+  }
+
+  async function resetRetentionToEnv() {
+    setSavingRetention(true);
+    setError("");
+    setNotice("");
+    try {
+      const updated = await api<RetentionSettings>("/api/admin/settings/retention", {
+        method: "PUT",
+        body: JSON.stringify({
+          media_retention_hours: null,
+          reference_retention_hours: null,
+        }),
+      });
+      setRetention(updated);
+      setMediaRetentionInput(String(updated.media_retention_hours));
+      setRefRetentionInput(String(updated.reference_retention_hours));
+      setNotice("Aufbewahrungsdauer auf Server-ENV-Standard zurückgesetzt.");
+      await onConfigChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Zurücksetzen fehlgeschlagen");
+    } finally {
+      setSavingRetention(false);
     }
   }
 
@@ -723,6 +805,132 @@ export function SettingsWorkspace({ user, onConfigChanged }: SettingsWorkspacePr
 
                 {isAdmin && (
                   <>
+                    {retention && (
+                      <>
+                        <div className="hf-settings-head" style={{ marginTop: 24 }}>
+                          <div>
+                            <h2>Speicher &amp; Aufbewahrung (Admin)</h2>
+                            <p>
+                              Legt fest, wie lange generierte Videos/Bilder und Referenz-Uploads im persistenten
+                              Docker-Volume gespeichert bleiben. Ohne eigene Einstellung greift automatisch der
+                              Server-ENV-Wert als Fallback.
+                            </p>
+                          </div>
+                          <span
+                            className={`hf-source-pill ${
+                              retention.media_source === "ui" || retention.reference_source === "ui"
+                                ? "source-user"
+                                : "source-env"
+                            }`}
+                          >
+                            {retention.media_source === "ui" || retention.reference_source === "ui"
+                              ? "UI-Einstellung"
+                              : "ENV-Fallback"}
+                          </span>
+                        </div>
+
+                        <form className="hf-token-create-card" onSubmit={e => void saveRetention(e)}>
+                          <div className="hf-token-create-grid">
+                            <div className="hf-retention-field-group">
+                              <label className="hf-vault-field">
+                                <span>
+                                  Generierte Medien (Videos &amp; Bilder)
+                                  <em>
+                                    {formatHoursHint(mediaRetentionInput)} · ENV: {formatHoursHint(String(retention.media_env_hours))}
+                                  </em>
+                                </span>
+                                <input
+                                  type="number"
+                                  min={retention.min_hours}
+                                  max={retention.max_hours}
+                                  required
+                                  value={mediaRetentionInput}
+                                  onChange={e => setMediaRetentionInput(e.target.value)}
+                                  placeholder="Stunden (z. B. 168)"
+                                />
+                              </label>
+                              <div className="hf-preset-row">
+                                {[
+                                  { label: "24 Std.", hours: 24 },
+                                  { label: "7 Tage", hours: 168 },
+                                  { label: "30 Tage", hours: 720 },
+                                  { label: "90 Tage", hours: 2160 },
+                                  { label: "365 Tage", hours: 8760 },
+                                ].map(preset => (
+                                  <button
+                                    key={preset.hours}
+                                    type="button"
+                                    className={`hf-preset-chip ${Number(mediaRetentionInput) === preset.hours ? "active" : ""}`}
+                                    onClick={() => setMediaRetentionInput(String(preset.hours))}
+                                  >
+                                    {preset.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+
+                            <div className="hf-retention-field-group">
+                              <label className="hf-vault-field">
+                                <span>
+                                  Referenz-Uploads
+                                  <em>
+                                    {formatHoursHint(refRetentionInput)} · ENV: {formatHoursHint(String(retention.reference_env_hours))}
+                                  </em>
+                                </span>
+                                <input
+                                  type="number"
+                                  min={retention.min_hours}
+                                  max={retention.max_hours}
+                                  required
+                                  value={refRetentionInput}
+                                  onChange={e => setRefRetentionInput(e.target.value)}
+                                  placeholder="Stunden (z. B. 24)"
+                                />
+                              </label>
+                              <div className="hf-preset-row">
+                                {[
+                                  { label: "24 Std.", hours: 24 },
+                                  { label: "7 Tage", hours: 168 },
+                                  { label: "30 Tage", hours: 720 },
+                                ].map(preset => (
+                                  <button
+                                    key={preset.hours}
+                                    type="button"
+                                    className={`hf-preset-chip ${Number(refRetentionInput) === preset.hours ? "active" : ""}`}
+                                    onClick={() => setRefRetentionInput(String(preset.hours))}
+                                  >
+                                    {preset.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="hf-token-scopes-row">
+                            <span className="hf-muted-note">
+                              Gilt sofort auch für bestehende Einträge (1–8760 Std.).
+                            </span>
+                            <div className="hf-provider-form-actions">
+                              {(retention.media_source === "ui" || retention.reference_source === "ui") && (
+                                <button
+                                  type="button"
+                                  className="hf-btn ghost sm"
+                                  disabled={savingRetention}
+                                  onClick={() => void resetRetentionToEnv()}
+                                >
+                                  ENV-Standard nutzen
+                                </button>
+                              )}
+                              <button type="submit" className="hf-btn lime sm" disabled={savingRetention}>
+                                <Icon name="check" />
+                                {savingRetention ? "Speichere …" : "Speichern"}
+                              </button>
+                            </div>
+                          </div>
+                        </form>
+                      </>
+                    )}
+
                     <div className="hf-settings-head" style={{ marginTop: 24 }}>
                       <div>
                         <h2>Benutzerverwaltung (Admin)</h2>

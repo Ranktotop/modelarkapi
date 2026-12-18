@@ -157,9 +157,25 @@ export type PromptOptimizerStatus = {
   model: string | null;
 };
 
+export type RetentionSettings = {
+  media_retention_hours: number;
+  media_retention_override_hours: number | null;
+  media_env_hours: number;
+  proxy_job_env_hours: number;
+  media_source: "ui" | "env";
+  reference_retention_hours: number;
+  reference_retention_override_hours: number | null;
+  reference_env_hours: number;
+  reference_source: "ui" | "env";
+  effective_job_ttl_seconds: number;
+  min_hours: number;
+  max_hours: number;
+};
+
 export type StudioConfig = {
   models: StudioModel[];
   job_ttl_seconds: number;
+  retention?: RetentionSettings;
   prompt_optimizer?: PromptOptimizerStatus;
 };
 

@@ -82,7 +82,13 @@ from .references import ReferenceResolver
 from .schemas import MediaReference, MediaReferenceList, VideoList, VideoObject
 from .translation import TranslationError, byteplus_to_openai
 from .unified import CHARACTER_PREFIX
-from .vault import TOKEN_PREFIX, VaultError, VaultStore
+from .vault import (
+    RETENTION_MAX_HOURS,
+    RETENTION_MIN_HOURS,
+    TOKEN_PREFIX,
+    VaultError,
+    VaultStore,
+)
 
 # Model that LiteLLM uses to route character lookups back to this proxy.
 CHARACTER_MODEL = "kling-3.0-omni"
@@ -565,6 +571,46 @@ def create_app(
     providers = ProviderRegistry(enabled_providers)
     vault = VaultStore(settings)
 
+    def _retention_payload() -> dict[str, Any]:
+        overrides = vault.get_retention_overrides()
+        env_proxy_hours = max(1, round(settings.provider_job_ttl_seconds / 3600))
+        env_ref_hours = max(1, round(settings.media_ttl_seconds / 3600))
+        media_override = overrides["media_retention_hours"]
+        ref_override = overrides["reference_retention_hours"]
+        return {
+            "media_retention_override_hours": media_override,
+            "reference_retention_override_hours": ref_override,
+            "proxy_job_env_hours": env_proxy_hours,
+            "reference_env_hours": env_ref_hours,
+            "effective_proxy_job_hours": media_override if media_override is not None else env_proxy_hours,
+            "effective_reference_hours": ref_override if ref_override is not None else env_ref_hours,
+            "media_source": "ui" if media_override is not None else "env",
+            "reference_source": "ui" if ref_override is not None else "env",
+            "min_hours": RETENTION_MIN_HOURS,
+            "max_hours": RETENTION_MAX_HOURS,
+        }
+
+    def _apply_retention(*, recalculate: bool = False) -> dict[str, Any]:
+        payload = _retention_payload()
+        job_ttl = (
+            payload["media_retention_override_hours"] * 3600
+            if payload["media_retention_override_hours"] is not None
+            else settings.provider_job_ttl_seconds
+        )
+        ref_ttl = (
+            payload["reference_retention_override_hours"] * 3600
+            if payload["reference_retention_override_hours"] is not None
+            else settings.media_ttl_seconds
+        )
+        media.ttl_seconds = ref_ttl
+        if recalculate:
+            provider_jobs.recalculate_expiration(job_ttl)
+        else:
+            provider_jobs.ttl_seconds = job_ttl
+        return payload
+
+    _apply_retention(recalculate=False)
+
     @dataclass
     class _Runtime:
         settings: Settings
@@ -880,6 +926,7 @@ def create_app(
     app.state.providers = providers
     app.state.provider_jobs = provider_jobs
     app.state.outputs = outputs
+    app.state.media = media
     app.state.job_runner = job_runner
     app.state.webhooks = webhooks
     app.state.vault = vault
@@ -1253,7 +1300,7 @@ def create_app(
                         media_type=media_type,
                         kind=kind,
                         filename=upload.filename,
-                        expires_at=int(time.time()) + settings.media_ttl_seconds,
+                        expires_at=int(time.time()) + media.ttl_seconds,
                     )
                 )
         except Exception:
@@ -2053,6 +2100,32 @@ def create_app(
         vault.delete_user(user_id)
         await _evict_user_runtime(user_id)
         return {"deleted": True, "id": user_id}
+
+    @app.get("/v1/vault/settings/retention")
+    async def vault_get_retention(request: Request) -> dict[str, Any]:
+        # Readable by any authenticated user or master proxy key so the UI can display effective TTL.
+        if getattr(request.state, "auth_kind", "public") == "public" and settings.require_proxy_api_key:
+            raise VaultError("Authentifizierung erforderlich", 401, "unauthorized")
+        return _retention_payload()
+
+    @app.put("/v1/vault/settings/retention")
+    async def vault_put_retention(request: Request) -> dict[str, Any]:
+        _require_admin(request)
+        body = await json_body(request)
+        update_media = "media_retention_hours" in body
+        update_reference = "reference_retention_hours" in body
+        if not update_media and not update_reference:
+            raise VaultError(
+                "Bitte mindestens media_retention_hours oder reference_retention_hours angeben",
+                400,
+            )
+        vault.set_retention_overrides(
+            media_retention_hours=body.get("media_retention_hours"),
+            reference_retention_hours=body.get("reference_retention_hours"),
+            update_media=update_media,
+            update_reference=update_reference,
+        )
+        return _apply_retention(recalculate=True)
 
     # --- Unified & OpenAI-Compatible Image Generation API -------------------
 

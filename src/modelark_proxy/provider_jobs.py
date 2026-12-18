@@ -190,6 +190,15 @@ class ProviderJobStore:
         with self.lock, self.connection:
             self.connection.execute("DELETE FROM provider_jobs WHERE id = ?", (job_id,))
 
+    def recalculate_expiration(self, ttl_seconds: int) -> None:
+        """Apply a new retention TTL to all existing jobs immediately."""
+        self.ttl_seconds = ttl_seconds
+        with self.lock, self.connection:
+            self.connection.execute(
+                "UPDATE provider_jobs SET expires_at = COALESCE(completed_at, created_at) + ?",
+                (int(ttl_seconds),),
+            )
+
     def expired(self, now: int | None = None) -> list[str]:
         with self.lock:
             rows = self.connection.execute(

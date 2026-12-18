@@ -242,6 +242,13 @@ class JobStore:
                 ),
             )
 
+    def recalculate_expiration(self, ttl: int) -> None:
+        with self.lock, self.connection:
+            self.connection.execute(
+                "UPDATE jobs SET expires_at = terminal_at + ? WHERE terminal_at IS NOT NULL",
+                (int(ttl),),
+            )
+
     def get(self, task_id: str) -> dict[str, Any] | None:
         with self.lock:
             row = self.connection.execute(
@@ -475,6 +482,58 @@ def create_app(
         hdrs = {**_user_headers(request), **(kwargs.pop("headers", None) or {})}
         return await proxy_json(method, path, headers=hdrs or None, **kwargs)
 
+    retention_state: dict[str, Any] = {
+        "media_retention_override_hours": None,
+        "reference_retention_override_hours": None,
+        "proxy_job_env_hours": 48,
+        "reference_env_hours": 24,
+        "min_hours": 1,
+        "max_hours": 8760,
+    }
+
+    def effective_job_ttl_seconds() -> int:
+        override = retention_state.get("media_retention_override_hours")
+        if isinstance(override, int) and override >= 1:
+            return override * 3600
+        return settings.job_ttl_seconds
+
+    def build_retention_response(proxy_payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        if isinstance(proxy_payload, dict):
+            retention_state.update(proxy_payload)
+        ui_env_hours = max(1, round(settings.job_ttl_seconds / 3600))
+        override_media = retention_state.get("media_retention_override_hours")
+        override_ref = retention_state.get("reference_retention_override_hours")
+        ref_env_hours = int(retention_state.get("reference_env_hours") or 24)
+        effective_media_hours = (
+            int(override_media) if isinstance(override_media, int) and override_media >= 1 else ui_env_hours
+        )
+        effective_ref_hours = (
+            int(override_ref) if isinstance(override_ref, int) and override_ref >= 1 else ref_env_hours
+        )
+        return {
+            "media_retention_hours": effective_media_hours,
+            "media_retention_override_hours": override_media,
+            "media_env_hours": ui_env_hours,
+            "proxy_job_env_hours": int(retention_state.get("proxy_job_env_hours") or 48),
+            "media_source": "ui" if override_media is not None else "env",
+            "reference_retention_hours": effective_ref_hours,
+            "reference_retention_override_hours": override_ref,
+            "reference_env_hours": ref_env_hours,
+            "reference_source": "ui" if override_ref is not None else "env",
+            "effective_job_ttl_seconds": effective_job_ttl_seconds(),
+            "min_hours": int(retention_state.get("min_hours") or 1),
+            "max_hours": int(retention_state.get("max_hours") or 8760),
+        }
+
+    async def sync_retention() -> dict[str, Any]:
+        try:
+            status, body = await proxy_json("GET", "/vault/settings/retention")
+            if status == 200 and isinstance(body, dict):
+                return build_retention_response(body)
+        except httpx.HTTPError:
+            pass
+        return build_retention_response()
+
     async def refresh_jobs() -> None:
         semaphore = asyncio.Semaphore(settings.poll_concurrency)
 
@@ -488,7 +547,7 @@ def create_app(
                         headers=_user_headers(owner_id=owner_id) or None,
                     )
                     if status < 400:
-                        store.update(task_id, body, settings.job_ttl_seconds)
+                        store.update(task_id, body, effective_job_ttl_seconds())
             except httpx.HTTPError:
                 pass
 
@@ -533,6 +592,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         await ensure_admin_bootstrapped()
+        await sync_retention()
         await refresh_jobs()
         await cleanup_jobs()
         task = asyncio.create_task(maintenance_loop())
@@ -763,9 +823,11 @@ def create_app(
                 opt_status = opt_body
         except httpx.HTTPError:
             pass
+        retention = await sync_retention()
         return {
             "models": selectable_models,
-            "job_ttl_seconds": settings.job_ttl_seconds,
+            "job_ttl_seconds": retention["effective_job_ttl_seconds"],
+            "retention": retention,
             "prompt_optimizer": opt_status,
         }
 
@@ -895,6 +957,25 @@ def create_app(
         )
         return JSONResponse(body, status_code=status)
 
+    @app.get("/api/settings/retention")
+    async def settings_get_retention(request: Request) -> JSONResponse:
+        status, body = await proxy_user_json(request, "GET", "/vault/settings/retention")
+        if status == 200 and isinstance(body, dict):
+            return JSONResponse(build_retention_response(body), status_code=200)
+        return JSONResponse(body, status_code=status)
+
+    @app.put("/api/admin/settings/retention")
+    async def admin_update_retention(request: Request) -> JSONResponse:
+        _require_admin_user(request)
+        status, body = await proxy_user_json(
+            request, "PUT", "/vault/settings/retention", json=await request.json()
+        )
+        if status == 200 and isinstance(body, dict):
+            merged = build_retention_response(body)
+            store.recalculate_expiration(merged["effective_job_ttl_seconds"])
+            return JSONResponse(merged, status_code=200)
+        return JSONResponse(body, status_code=status)
+
     @app.post("/api/references")
     async def upload_references(request: Request) -> JSONResponse:
         form = await request.form()
@@ -962,7 +1043,7 @@ def create_app(
             request, "GET", f"/videos/{quote(task_id, safe='')}"
         )
         if status < 400:
-            store.update(task_id, body, settings.job_ttl_seconds)
+            store.update(task_id, body, effective_job_ttl_seconds())
             body = store.get(task_id) or body
         return JSONResponse(body, status_code=status)
 
