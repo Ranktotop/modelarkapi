@@ -1,0 +1,58 @@
+{
+  "name": "AI Studio — Video & Bild",
+  "short_name": "AI Studio",
+  "description": "Multi-Provider KI-Studio für Video- und Bildgenerierung",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#09090a",
+  "theme_color": "#09090a",
+  "lang": "de",
+  "categories": ["productivity", "multimedia", "photo"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Video-Studio",
+      "short_name": "Video",
+      "description": "Neues KI-Video generieren",
+      "url": "/?workspace=video",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Bild-Studio",
+      "short_name": "Bild",
+      "description": "Bild-Workspace öffnen",
+      "url": "/?workspace=image",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Assets",
+      "short_name": "Assets",
+      "description": "Elements, Stimmen & Uploads verwalten",
+      "url": "/?workspace=assets",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

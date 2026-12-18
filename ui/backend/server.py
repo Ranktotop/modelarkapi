@@ -26,6 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import UploadFile
 
 TERMINAL_STATUSES = {"completed", "failed"}
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 
 class _SuccessfulHealthCheckFilter(logging.Filter):
@@ -427,6 +428,7 @@ def create_app(
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; "
             "form-action 'self'; object-src 'none'; script-src 'self'; "
+            "worker-src 'self'; manifest-src 'self'; "
             "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
             "media-src 'self' blob:; connect-src 'self'"
         )
@@ -438,6 +440,11 @@ def create_app(
         )
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
+        elif request.url.path == "/sw.js":
+            response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+            response.headers["Service-Worker-Allowed"] = "/"
+        elif request.url.path == "/manifest.webmanifest":
+            response.headers["Cache-Control"] = "no-cache"
         if settings.cookie_secure:
             response.headers["Strict-Transport-Security"] = (
                 "max-age=31536000; includeSubDomains"

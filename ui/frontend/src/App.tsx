@@ -38,6 +38,7 @@ import {
   StatusPill,
 } from "./Modals";
 import { ModelPicker } from "./ModelPicker";
+import { usePwaInstall } from "./pwa";
 import { EMPTY_EXTRAS, TASK_MODES, TaskFields, taskError, taskPayload } from "./TaskFields";
 import type { TaskExtras } from "./TaskFields";
 import type {
@@ -249,8 +250,17 @@ function App() {
   return <Studio config={config} onLogout={() => setSession({ authenticated: false, required: true })} />;
 }
 
+function initialWorkspaceFromUrl(): WorkspaceTab {
+  if (typeof window === "undefined") return "video";
+  const param = new URLSearchParams(window.location.search).get("workspace");
+  if (param === "image" || param === "assets" || param === "video") return param;
+  return "video";
+}
+
 function Studio({ config, onLogout }: { config: StudioConfig; onLogout: () => void }) {
-  const [workspace, setWorkspace] = useState<WorkspaceTab>("video");
+  const pwa = usePwaInstall();
+  const [workspace, setWorkspace] = useState<WorkspaceTab>(initialWorkspaceFromUrl);
+  const [mobileVideoPane, setMobileVideoPane] = useState<"create" | "feed">("create");
   const [rightTab, setRightTab] = useState<"generations" | "guide">("generations");
   const [feedView, setFeedView] = useState<"feed" | "grid">("feed");
   const [statusFilter, setStatusFilter] = useState<"all" | "completed" | "active" | "failed">("all");
@@ -593,6 +603,7 @@ function Studio({ config, onLogout }: { config: StudioConfig; onLogout: () => vo
       const job = await api<Job>("/api/videos", { method: "POST", body: JSON.stringify(buildPayload()) });
       setJobs(current => [job, ...current.filter(item => item.id !== job.id)]);
       setRightTab("generations");
+      setMobileVideoPane("feed");
       setPrompt("");
       setContinuationTaskId(null);
       setDraftTaskId(null);
@@ -647,6 +658,7 @@ function Studio({ config, onLogout }: { config: StudioConfig; onLogout: () => vo
       setContinuationTaskId(job.id);
       setPrompt("Continue the scene seamlessly. ");
       setWorkspace("video");
+      setMobileVideoPane("create");
       return;
     }
     setMode("first_frame");
@@ -654,6 +666,7 @@ function Studio({ config, onLogout }: { config: StudioConfig; onLogout: () => vo
     setContinuationTaskId(job.id);
     setPrompt("Continue the scene seamlessly from the previous final frame. ");
     setWorkspace("video");
+    setMobileVideoPane("create");
   }
 
   function upgradeDraft(job: Job) {
@@ -663,6 +676,7 @@ function Studio({ config, onLogout }: { config: StudioConfig; onLogout: () => vo
     setResolution("1080p");
     setContinuationTaskId(null);
     setWorkspace("video");
+    setMobileVideoPane("create");
   }
 
   function remixJob(job: Job) {
@@ -680,6 +694,7 @@ function Studio({ config, onLogout }: { config: StudioConfig; onLogout: () => vo
     const reqSec = req.duration ?? (typeof req.seconds === "number" ? req.seconds : undefined);
     if (reqSec !== undefined) setDuration(Number(reqSec));
     setWorkspace("video");
+    setMobileVideoPane("create");
   }
 
   async function copyPrompt(job: Job) {
@@ -696,6 +711,7 @@ function Studio({ config, onLogout }: { config: StudioConfig; onLogout: () => vo
 
   async function animateImage(imageUrl: string, sourcePrompt: string) {
     setWorkspace("video");
+    setMobileVideoPane("create");
     setError("");
     try {
       const resp = await fetch(imageUrl, { credentials: "same-origin" });
@@ -794,6 +810,23 @@ function Studio({ config, onLogout }: { config: StudioConfig; onLogout: () => vo
         </div>
 
         <div className="hf-topbar-right">
+          {pwa.offline && (
+            <span className="hf-offline-chip" role="status">
+              <i />
+              <span>Offline</span>
+            </span>
+          )}
+          {pwa.canInstall && (
+            <button
+              type="button"
+              className="hf-outline-btn install-btn"
+              onClick={() => void pwa.install()}
+              title="AI Studio als App (PWA) installieren"
+            >
+              <Icon name="download" />
+              <span>App</span>
+            </button>
+          )}
           <button
             type="button"
             className="hf-outline-btn"
@@ -815,7 +848,31 @@ function Studio({ config, onLogout }: { config: StudioConfig; onLogout: () => vo
 
       {/* Main Workspace Router */}
       {workspace === "video" && (
-        <main className="hf-video-workspace">
+        <>
+          <div className="hf-mobile-pane-switch" role="tablist" aria-label="Studio-Ansicht">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobileVideoPane === "create"}
+              className={mobileVideoPane === "create" ? "active" : ""}
+              onClick={() => setMobileVideoPane("create")}
+            >
+              <Icon name="wand" />
+              Erstellen
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobileVideoPane === "feed"}
+              className={mobileVideoPane === "feed" ? "active" : ""}
+              onClick={() => setMobileVideoPane("feed")}
+            >
+              <Icon name="grid" />
+              Galerie
+              {jobs.length > 0 && <em className="hf-nav-count">{jobs.length}</em>}
+            </button>
+          </div>
+          <main className={`hf-video-workspace mobile-pane-${mobileVideoPane}`}>
           {/* Left Fixed Higgsfield Control Sidebar */}
           <aside className="hf-sidebar">
             <div className="hf-sidebar-scroll">
@@ -1538,7 +1595,8 @@ function Studio({ config, onLogout }: { config: StudioConfig; onLogout: () => vo
               </div>
             )}
           </section>
-        </main>
+          </main>
+        </>
       )}
 
       {workspace === "image" && (
@@ -1586,6 +1644,46 @@ function Studio({ config, onLogout }: { config: StudioConfig; onLogout: () => vo
           ))}
         </nav>
       </footer>
+
+      {/* Mobile Bottom Tab Bar (PWA / <= 768px) */}
+      <nav className="hf-mobile-tabbar" aria-label="Mobile Navigation">
+        <button
+          type="button"
+          className={`hf-mobile-tab ${workspace === "video" ? "active" : ""}`}
+          onClick={() => setWorkspace("video")}
+        >
+          <Icon name="video" />
+          <span>Video</span>
+        </button>
+        <button
+          type="button"
+          className={`hf-mobile-tab ${workspace === "image" ? "active" : ""}`}
+          onClick={() => setWorkspace("image")}
+        >
+          <span className="hf-mobile-tab-icon">
+            <Icon name="image" />
+            {imageModels.length > 0 ? (
+              <em className="hf-mobile-tab-badge">{imageModels.length}</em>
+            ) : (
+              <em className="hf-mobile-tab-dot" aria-hidden="true" />
+            )}
+          </span>
+          <span>Bild</span>
+        </button>
+        <button
+          type="button"
+          className={`hf-mobile-tab ${workspace === "assets" ? "active" : ""}`}
+          onClick={() => setWorkspace("assets")}
+        >
+          <span className="hf-mobile-tab-icon">
+            <Icon name="folder" />
+            {references.length + assetRefs.length > 0 && (
+              <em className="hf-mobile-tab-badge">{references.length + assetRefs.length}</em>
+            )}
+          </span>
+          <span>Assets</span>
+        </button>
+      </nav>
 
       {guideModal && <GuideModal guide={guideModal} onClose={() => setGuideModal(null)} />}
       {litellmExport !== null && <LitellmModal yaml={litellmExport} onClose={() => setLitellmExport(null)} />}

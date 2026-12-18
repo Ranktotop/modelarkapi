@@ -690,3 +690,36 @@ async def test_image_routes_stay_isolated_from_video_feed(ui_settings: UISetting
         removed = await client.delete("/api/images/img-1", headers=headers)
         assert removed.status_code == 200
         assert (await client.get("/api/images")).json()["data"] == []
+
+
+@pytest.mark.asyncio
+async def test_pwa_manifest_and_service_worker_headers(
+    ui_settings: UISettings, tmp_path: Path
+):
+    static = tmp_path / "static"
+    static.mkdir()
+    (static / "manifest.webmanifest").write_text('{"name":"AI Studio"}', encoding="utf-8")
+    (static / "sw.js").write_text("self.addEventListener('fetch', () => {});", encoding="utf-8")
+
+    ui_settings.password = "correct horse battery staple"
+    ui_settings.username = "studio-owner"
+    ui_settings.auth_disabled = False
+    ui_settings.session_secret = "x" * 32
+    ui_settings.db_path = tmp_path / "pwa.db"
+    app = create_app(ui_settings, proxy_transport=proxy_transport([]), static_dir=static)
+
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio") as client,
+    ):
+        manifest = await client.get("/manifest.webmanifest")
+        sw = await client.get("/sw.js")
+
+    assert manifest.status_code == 200
+    assert manifest.headers["content-type"].startswith("application/manifest+json")
+    assert manifest.headers["cache-control"] == "no-cache"
+    assert sw.status_code == 200
+    assert sw.headers["cache-control"] == "no-cache, no-store, must-revalidate"
+    assert sw.headers["service-worker-allowed"] == "/"
+    assert "worker-src 'self'" in sw.headers["content-security-policy"]
+    assert "manifest-src 'self'" in sw.headers["content-security-policy"]

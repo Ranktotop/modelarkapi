@@ -138,12 +138,32 @@ export function ModelPicker({
       )}
 
       {open && (
-        <div
-          className={`hf-model-popover variant-${variant}`}
-          role="dialog"
-          aria-label="Modell auswählen"
-        >
-          <div className="hf-popover-search">
+        <>
+          <div
+            className="hf-popover-backdrop"
+            aria-hidden="true"
+            onClick={() => setOpen(false)}
+          />
+          <div
+            className={`hf-model-popover variant-${variant}`}
+            role="dialog"
+            aria-label="Modell auswählen"
+          >
+            <div className="hf-sheet-mobile-head">
+              <span className="hf-sheet-handle" aria-hidden="true" />
+              <div className="hf-sheet-title-row">
+                <strong>Modell auswählen</strong>
+                <button
+                  type="button"
+                  className="hf-icon-btn sm"
+                  onClick={() => setOpen(false)}
+                  aria-label="Schließen"
+                >
+                  <Icon name="close" />
+                </button>
+              </div>
+            </div>
+            <div className="hf-popover-search">
             <Icon name="search" />
             <input
               ref={searchRef}
@@ -222,7 +242,8 @@ export function ModelPicker({
               <div className="hf-popover-empty">Kein Modell für „{query}“ gefunden.</div>
             )}
           </div>
-        </div>
+          </div>
+        </>
       )}
     </div>
   );
