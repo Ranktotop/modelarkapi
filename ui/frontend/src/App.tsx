@@ -1754,21 +1754,23 @@ function Studio({
         </main>
       )}
 
-      {/* Subtle compact footer */}
-      <footer className="hf-footer">
-        <div className="hf-footer-left">
-          <span>AI Studio</span>
-          <span className="hf-dot">·</span>
-          <span>Version {APP_VERSION}</span>
-        </div>
-        <nav className="hf-footer-social" aria-label="Social Media">
-          {SOCIAL_LINKS.map(link => (
-            <a key={link.href} href={link.href} target="_blank" rel="noreferrer">
-              {link.label}
-            </a>
-          ))}
-        </nav>
-      </footer>
+      {/* Subtle compact footer (hidden on full-viewport Image canvas where the floating dock owns the bottom edge) */}
+      {workspace !== "image" && (
+        <footer className="hf-footer">
+          <div className="hf-footer-left">
+            <span>AI Studio</span>
+            <span className="hf-dot">·</span>
+            <span>Version {APP_VERSION}</span>
+          </div>
+          <nav className="hf-footer-social" aria-label="Social Media">
+            {SOCIAL_LINKS.map(link => (
+              <a key={link.href} href={link.href} target="_blank" rel="noreferrer">
+                {link.label}
+              </a>
+            ))}
+          </nav>
+        </footer>
+      )}
 
       {/* Mobile Bottom Tab Bar (PWA / <= 768px) */}
       <nav className="hf-mobile-tabbar" aria-label="Mobile Navigation">

@@ -772,7 +772,7 @@ export function SettingsWorkspace({ user, onConfigChanged }: SettingsWorkspacePr
                 </div>
 
                 <form className="hf-token-create-card" onSubmit={e => void handlePasswordChange(e)}>
-                  <div className="hf-token-create-grid">
+                  <div className="hf-token-create-grid two">
                     <label className="hf-vault-field">
                       <span>Aktuelles Passwort</span>
                       <input
@@ -830,7 +830,7 @@ export function SettingsWorkspace({ user, onConfigChanged }: SettingsWorkspacePr
                         </div>
 
                         <form className="hf-token-create-card" onSubmit={e => void saveRetention(e)}>
-                          <div className="hf-token-create-grid">
+                          <div className="hf-token-create-grid two">
                             <div className="hf-retention-field-group">
                               <label className="hf-vault-field">
                                 <span>
