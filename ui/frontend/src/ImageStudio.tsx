@@ -7,7 +7,7 @@ import {
   providerLabel,
 } from "./capabilities";
 import { Icon } from "./icons";
-import { ConfirmModal, StatusPill } from "./Modals";
+import { ConfirmModal, GuideModal, StatusPill } from "./Modals";
 import { ModelPicker } from "./ModelPicker";
 import type { Job, Reference, StudioModel } from "./types";
 
@@ -16,13 +16,15 @@ type ImageStudioProps = {
   onAnimateImage: (imageUrl: string, prompt: string) => void;
   onSelectDetails: (job: Job) => void;
   onSwitchToVideo: () => void;
+  onOpenSettings?: () => void;
 };
 
 const UPCOMING_IMAGE_MODELS = [
-  { provider: "Meta", name: "Muse Image 2", spec: "Text & bis 10 Referenzen · $0.01/Bild" },
-  { provider: "Kling", name: "Kling Image 4.0", spec: "2K · 4K · 8K · Bildserien" },
-  { provider: "Google", name: "Imagen / Nano Banana", spec: "Photoreal & Layout" },
-  { provider: "BytePlus", name: "Seedream", spec: "Stil- & Charakterkonsistenz" },
+  { provider: "Google", name: "Nano Banana 3 / 2.1 / Pro", spec: "Nutzt bestehenden Gemini- oder Vertex-Key" },
+  { provider: "BytePlus", name: "Seedream 5.5 / 5.0 Pro", spec: "Nutzt bestehenden ARK_API_KEY" },
+  { provider: "Meta", name: "Muse Image 2.0", spec: "Bis 10 Referenzen · nutzt META_API_KEY" },
+  { provider: "Kling", name: "Kling Image 3.0 & Omni", spec: "Bis 4K · nutzt KLING_API_KEY" },
+  { provider: "OpenAI", name: "GPT Image 2.6 Sunburst & Flare", spec: "Transparenz, SVG & präzise Edits" },
 ];
 
 export function ImageStudio({
@@ -30,12 +32,15 @@ export function ImageStudio({
   onAnimateImage,
   onSelectDetails,
   onSwitchToVideo,
+  onOpenSettings,
 }: ImageStudioProps) {
   const [modelId, setModelId] = useState("");
   const [prompt, setPrompt] = useState("");
   const [ratio, setRatio] = useState("1:1");
-  const [resolution, setResolution] = useState("1024px");
+  const [resolution, setResolution] = useState("2K");
   const [format, setFormat] = useState("png");
+  const [quality, setQuality] = useState("");
+  const [background, setBackground] = useState("");
   const [batchSize, setBatchSize] = useState(1);
   const [references, setReferences] = useState<Reference[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -44,6 +49,7 @@ export function ImageStudio({
   const [uploading, setUploading] = useState(false);
   const [creating, setCreating] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [guideModal, setGuideModal] = useState<{ title: string; markdown: string } | null>(null);
   const [error, setError] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -60,6 +66,8 @@ export function ImageStudio({
   const ratioOptions = parameterValues(caps, task, "aspect_ratio").map(String);
   const resolutionOptions = parameterValues(caps, task, "resolution").map(String);
   const formatOptions = parameterValues(caps, task, "output_format").map(String);
+  const qualityOptions = parameterValues(caps, task, "quality").map(String);
+  const backgroundOptions = parameterValues(caps, task, "background").map(String);
   const maxOutputs = caps?.outputs?.max ?? 4;
 
   const selectModel = useCallback((id: string) => {
@@ -67,10 +75,25 @@ export function ImageStudio({
     const next = models.find(item => item.id === id);
     if (!next) return;
     setRatio(String(parameterDefault(next.capabilities, "text_to_image", "aspect_ratio") ?? "1:1"));
-    setResolution(String(parameterDefault(next.capabilities, "text_to_image", "resolution") ?? "1K"));
+    setResolution(String(parameterDefault(next.capabilities, "text_to_image", "resolution") ?? "2K"));
     setFormat(String(parameterValues(next.capabilities, "text_to_image", "output_format")[0] ?? "png"));
+    setQuality(String(parameterDefault(next.capabilities, "text_to_image", "quality") ?? ""));
+    setBackground(String(parameterDefault(next.capabilities, "text_to_image", "background") ?? ""));
     setBatchSize(1);
   }, [models]);
+
+  async function openGuide() {
+    if (!selectedModel?.prompt_guide) return;
+    try {
+      setGuideModal(
+        await api<{ title: string; markdown: string }>(
+          `/api/prompt-guides/${encodeURIComponent(selectedModel.prompt_guide)}`,
+        ),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Prompt Guide konnte nicht geladen werden");
+    }
+  }
 
   useEffect(() => {
     if (modelId || !models.length) return;
@@ -141,6 +164,8 @@ export function ImageStudio({
         aspect_ratio: ratio,
         resolution,
         output_format: format,
+        ...(quality ? { quality } : {}),
+        ...(background ? { background } : {}),
         ...(batchSize > 1 ? { n: batchSize } : {}),
         ...(references.length
           ? {
@@ -180,6 +205,17 @@ export function ImageStudio({
           {!hasModels && <span className="hf-badge status-preview">ARCHITEKTUR BEREIT</span>}
         </div>
         <div className="hf-toolbar-right">
+          {selectedModel?.prompt_guide && (
+            <button
+              type="button"
+              className="hf-outline-btn"
+              onClick={() => void openGuide()}
+              title="Prompt Guide für dieses Bildmodell öffnen"
+            >
+              <Icon name="book" />
+              <span>Prompt Guide</span>
+            </button>
+          )}
           <div className="hf-segmented compact" role="tablist" aria-label="Status filtern">
             <button type="button" className={filterStatus === "all" ? "active" : ""} onClick={() => setFilterStatus("all")}>
               Alle
@@ -205,46 +241,51 @@ export function ImageStudio({
       <div className="hf-image-canvas">
         {visibleJobs.length > 0 ? (
           <div className={`hf-image-grid mode-${viewMode}`}>
-            {visibleJobs.map(job => {
-              const contentUrl = `/api/images/${encodeURIComponent(job.id)}/content`;
+            {visibleJobs.flatMap(job => {
               const done = job.provider.status === "completed";
-              return (
-                <article className="hf-image-tile" key={job.id}>
-                  {done ? (
-                    <img src={contentUrl} alt={job.prompt || "Generiertes Bild"} loading="lazy" />
-                  ) : (
-                    <div className="hf-image-tile-pending">
-                      <StatusPill status={job.provider.status} />
-                      <p>{job.prompt || "Bild wird erstellt …"}</p>
-                    </div>
-                  )}
-                  <div className="hf-tile-overlay-top">
-                    {done && (
-                      <a className="hf-tile-icon" href={contentUrl} download title="Bild laden">
-                        <Icon name="download" />
-                      </a>
+              const outputs = done && job.provider.outputs?.length
+                ? job.provider.outputs
+                : [{ index: 0 }];
+              return outputs.map(out => {
+                const contentUrl = `/api/images/${encodeURIComponent(job.id)}/content?output=${out.index}`;
+                return (
+                  <article className="hf-image-tile" key={`${job.id}-${out.index}`}>
+                    {done ? (
+                      <img src={contentUrl} alt={job.prompt || "Generiertes Bild"} loading="lazy" />
+                    ) : (
+                      <div className="hf-image-tile-pending">
+                        <StatusPill status={job.provider.status} />
+                        <p>{job.prompt || "Bild wird erstellt …"}</p>
+                      </div>
                     )}
-                    <button type="button" className="hf-tile-icon" onClick={() => onSelectDetails(job)} title="Details">
-                      <Icon name="info" />
-                    </button>
-                    <button type="button" className="hf-tile-icon danger" onClick={() => void deleteJob(job)} title="Löschen">
-                      <Icon name="trash" />
-                    </button>
-                  </div>
-                  {done && (
-                    <div className="hf-tile-overlay-bottom">
-                      <button
-                        type="button"
-                        className="hf-animate-pill"
-                        onClick={() => onAnimateImage(contentUrl, job.prompt)}
-                      >
-                        <Icon name="wand" />
-                        Animieren
+                    <div className="hf-tile-overlay-top">
+                      {done && (
+                        <a className="hf-tile-icon" href={contentUrl} download title="Bild laden">
+                          <Icon name="download" />
+                        </a>
+                      )}
+                      <button type="button" className="hf-tile-icon" onClick={() => onSelectDetails(job)} title="Details">
+                        <Icon name="info" />
+                      </button>
+                      <button type="button" className="hf-tile-icon danger" onClick={() => void deleteJob(job)} title="Löschen">
+                        <Icon name="trash" />
                       </button>
                     </div>
-                  )}
-                </article>
-              );
+                    {done && (
+                      <div className="hf-tile-overlay-bottom">
+                        <button
+                          type="button"
+                          className="hf-animate-pill"
+                          onClick={() => onAnimateImage(contentUrl, job.prompt)}
+                        >
+                          <Icon name="wand" />
+                          Animieren
+                        </button>
+                      </div>
+                    )}
+                  </article>
+                );
+              });
             })}
           </div>
         ) : (
@@ -271,10 +312,18 @@ export function ImageStudio({
                 </div>
               )}
               {!hasModels && (
-                <button type="button" className="hf-btn ghost" onClick={onSwitchToVideo}>
-                  <Icon name="video" />
-                  Zurück zum Video-Studio
-                </button>
+                <div className="hf-provider-form-actions" style={{ justifyContent: "center" }}>
+                  {onOpenSettings && (
+                    <button type="button" className="hf-btn lime" onClick={onOpenSettings}>
+                      <Icon name="key" />
+                      Provider-Keys hinterlegen
+                    </button>
+                  )}
+                  <button type="button" className="hf-btn ghost" onClick={onSwitchToVideo}>
+                    <Icon name="video" />
+                    Zurück zum Video-Studio
+                  </button>
+                </div>
               )}
             </div>
           </div>
@@ -375,6 +424,34 @@ export function ImageStudio({
                     ))}
                   </select>
                 </label>
+                {qualityOptions.length > 0 && (
+                  <label className="hf-dock-pill select-pill" title="Qualität">
+                    <select
+                      value={quality}
+                      disabled={!hasModels}
+                      onChange={event => setQuality(event.target.value)}
+                      aria-label="Qualität"
+                    >
+                      {qualityOptions.map(val => (
+                        <option key={val} value={val}>Qualität: {val}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {backgroundOptions.length > 0 && (
+                  <label className="hf-dock-pill select-pill" title="Hintergrund">
+                    <select
+                      value={background}
+                      disabled={!hasModels}
+                      onChange={event => setBackground(event.target.value)}
+                      aria-label="Hintergrund"
+                    >
+                      {backgroundOptions.map(val => (
+                        <option key={val} value={val}>BG: {val}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <div className="hf-dock-pill stepper-pill" title="Anzahl Bilder">
                   <button
                     type="button"
@@ -420,12 +497,15 @@ export function ImageStudio({
             ratio,
             resolution,
             format.toUpperCase(),
+            quality ? `Qualität: ${quality}` : "",
+            background && background !== "auto" ? `BG: ${background}` : "",
             `${batchSize} ${batchSize === 1 ? "Bild" : "Bilder"}`,
           ]}
           onCancel={() => setConfirming(false)}
           onConfirm={() => void generate()}
         />
       )}
+      {guideModal && <GuideModal guide={guideModal} onClose={() => setGuideModal(null)} />}
     </div>
   );
 }

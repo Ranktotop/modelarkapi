@@ -49,3 +49,32 @@ prices:
     output_cost_per_second: 0.127199
   - model: muse-video-2.0                 # Meta Model API 720p output (dev.meta.ai 2026-12-17; input video $0.08/s)
     output_cost_per_second: 0.08
+  # Image generation models (per image, USD, standard 1K/2K output)
+  - model: gemini-nano-banana-3           # researched
+    output_cost_per_image: 0.04
+  - model: gemini-nano-banana-2.1         # researched
+    output_cost_per_image: 0.03
+  - model: gemini-3-pro-image             # researched
+    output_cost_per_image: 0.06
+  - model: gemini-3.1-flash-lite-image    # researched
+    output_cost_per_image: 0.015
+  - model: dola-seedream-5-5              # researched
+    output_cost_per_image: 0.04
+  - model: dola-seedream-5-0-pro          # researched
+    output_cost_per_image: 0.035
+  - model: dola-seedream-5-0-flash        # researched
+    output_cost_per_image: 0.02
+  - model: seedream-4-5                   # researched
+    output_cost_per_image: 0.03
+  - model: muse-image-2.0                 # researched: ~$0.01/image
+    output_cost_per_image: 0.01
+  - model: kling-image-v3                 # researched
+    output_cost_per_image: 0.03
+  - model: kling-image-v3-omni            # researched
+    output_cost_per_image: 0.04
+  - model: kling-image-o1                 # researched
+    output_cost_per_image: 0.03
+  - model: gpt-image-2.6-sunburst         # researched (medium quality)
+    output_cost_per_image: 0.06
+  - model: gpt-image-2.6-flare            # researched (medium quality)
+    output_cost_per_image: 0.03

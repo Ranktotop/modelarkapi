@@ -158,6 +158,70 @@ MCP_TOOLS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "create_image",
+        "description": (
+            "Generate or edit an image using the authenticated user's configured provider key "
+            "(Google Nano Banana, BytePlus Seedream, Meta Muse Image 2, Kling Image, or OpenAI GPT Image 2.6)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "model": {
+                    "type": "string",
+                    "description": "Image model ID from list_models(modality='image').",
+                },
+                "prompt": {
+                    "type": "string",
+                    "description": "Detailed description of the desired image or edit.",
+                },
+                "aspect_ratio": {
+                    "type": "string",
+                    "description": "Aspect ratio such as 1:1, 16:9, 9:16, 4:3, 3:4, or auto.",
+                },
+                "resolution": {
+                    "type": "string",
+                    "description": "Resolution tier such as 1K, 2K, or 4K.",
+                },
+                "output_format": {
+                    "type": "string",
+                    "description": "Output format (png, jpeg, webp, or svg/gif for GPT Image 2.6).",
+                },
+                "quality": {
+                    "type": "string",
+                    "description": "Optional quality tier for OpenAI GPT Image 2.6 (low, medium, high, xhigh, max).",
+                },
+                "background": {
+                    "type": "string",
+                    "description": "Optional background mode for OpenAI GPT Image 2.6 (auto, opaque, transparent).",
+                },
+                "n": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4,
+                    "description": "Number of image variants to generate (1-4).",
+                },
+                "reference_urls": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional reference image URLs or data URIs for editing / multi-reference composition.",
+                },
+            },
+            "required": ["model", "prompt"],
+            "additionalProperties": True,
+        },
+    },
+    {
+        "name": "list_images",
+        "description": "List recent image generation jobs.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
+            },
+            "additionalProperties": False,
+        },
+    },
 ]
 
 
@@ -194,6 +258,8 @@ class MCPHandler:
         get_video: Callable[[Request, str], Awaitable[Any]],
         list_videos: Callable[[Request, dict[str, Any]], Awaitable[Any]],
         delete_video: Callable[[Request, str], Awaitable[Any]],
+        create_image: Callable[[Request, dict[str, Any]], Awaitable[Any]] | None = None,
+        list_images: Callable[[Request, int], Any] | None = None,
     ) -> None:
         self.prompt_guides = prompt_guides
         self.collect_models = collect_models
@@ -201,6 +267,8 @@ class MCPHandler:
         self.get_video = get_video
         self.list_videos = list_videos
         self.delete_video = delete_video
+        self.create_image = create_image
+        self.list_images = list_images
 
     async def handle_post(self, request: Request) -> Response:
         try:
@@ -325,5 +393,17 @@ class MCPHandler:
             video = await self.delete_video(request, video_id)
             dumped = video.model_dump(mode="json") if hasattr(video, "model_dump") else video
             return _tool_result(dumped)
+
+        if name == "create_image":
+            if self.create_image is None:
+                return _tool_result({"error": "Image generation is not enabled"}, is_error=True)
+            job = await self.create_image(request, dict(args))
+            return _tool_result(job)
+
+        if name == "list_images":
+            if self.list_images is None:
+                return _tool_result({"error": "Image listing is not enabled"}, is_error=True)
+            limit = int(args.get("limit") or 20)
+            return _tool_result({"data": self.list_images(request, limit)})
 
         return _tool_result({"error": f"Unknown tool '{name}'"}, is_error=True)

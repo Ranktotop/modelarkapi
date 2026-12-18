@@ -1658,6 +1658,7 @@ function Studio({
             onAnimateImage={(url, srcPrompt) => void animateImage(url, srcPrompt)}
             onSelectDetails={job => setDetailsJob(job)}
             onSwitchToVideo={() => setWorkspace("video")}
+            onOpenSettings={() => setWorkspace("settings")}
           />
         </main>
       )}

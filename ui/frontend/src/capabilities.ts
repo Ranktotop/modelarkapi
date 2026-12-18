@@ -21,6 +21,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   kling: "Kling",
   alibaba: "Alibaba Cloud",
   meta: "Meta",
+  openai: "OpenAI",
 };
 
 const V1_PARAMETERS: Record<string, keyof ModelCapabilities> = {
@@ -254,9 +255,11 @@ export function modelSummaryBadges(caps: ModelCapabilities | undefined): ModelSu
 
   const resolutions = parameterValues(caps, "text_to_video", "resolution").map(String);
   const allRes = resolutions.length ? resolutions : (caps.resolutions ?? []);
-  if (allRes.includes("4k")) specs.push("4K");
-  else if (allRes.includes("1080p")) specs.push("1080p");
-  else if (allRes.includes("720p")) specs.push("720p");
+  const lowerRes = allRes.map(r => r.toLowerCase());
+  if (lowerRes.includes("4k")) specs.push("4K");
+  else if (lowerRes.includes("2k")) specs.push("2K");
+  else if (lowerRes.includes("1080p")) specs.push("1080p");
+  else if (lowerRes.includes("720p")) specs.push("720p");
 
   const durations = parameterValues(caps, "text_to_video", "seconds")
     .map(Number)

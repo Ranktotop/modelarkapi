@@ -283,26 +283,36 @@ class JobStore:
         job_owner = str(job.get("owner_id") or "")
         return job_owner == owner_id or (include_unowned and not job_owner)
 
-    def active_jobs(self) -> list[tuple[str, str]]:
+    def active_jobs(self) -> list[tuple[str, str, str]]:
         with self.lock:
             rows = self.connection.execute(
-                "SELECT id, owner_id FROM jobs WHERE terminal_at IS NULL"
+                "SELECT id, owner_id, request_json FROM jobs WHERE terminal_at IS NULL"
             ).fetchall()
-        return [(str(row["id"]), str(row["owner_id"] or "")) for row in rows]
+        result: list[tuple[str, str, str]] = []
+        for row in rows:
+            req = json.loads(row["request_json"])
+            modality = str(req.get("ui_modality") or "video")
+            result.append((str(row["id"]), str(row["owner_id"] or ""), modality))
+        return result
 
-    def expired_jobs(self, now: int) -> list[tuple[str, str]]:
+    def expired_jobs(self, now: int) -> list[tuple[str, str, str]]:
         with self.lock:
             rows = self.connection.execute(
-                "SELECT id, owner_id FROM jobs WHERE expires_at IS NOT NULL AND expires_at <= ?",
+                "SELECT id, owner_id, request_json FROM jobs WHERE expires_at IS NOT NULL AND expires_at <= ?",
                 (now,),
             ).fetchall()
-        return [(str(row["id"]), str(row["owner_id"] or "")) for row in rows]
+        result: list[tuple[str, str, str]] = []
+        for row in rows:
+            req = json.loads(row["request_json"])
+            modality = str(req.get("ui_modality") or "video")
+            result.append((str(row["id"]), str(row["owner_id"] or ""), modality))
+        return result
 
     def active_ids(self) -> list[str]:
-        return [task_id for task_id, _ in self.active_jobs()]
+        return [task_id for task_id, _, _ in self.active_jobs()]
 
     def expired_ids(self, now: int) -> list[str]:
-        return [task_id for task_id, _ in self.expired_jobs(now)]
+        return [task_id for task_id, _, _ in self.expired_jobs(now)]
 
     def delete(self, task_id: str) -> None:
         with self.lock, self.connection:
@@ -468,12 +478,13 @@ def create_app(
     async def refresh_jobs() -> None:
         semaphore = asyncio.Semaphore(settings.poll_concurrency)
 
-        async def refresh_one(task_id: str, owner_id: str) -> None:
+        async def refresh_one(task_id: str, owner_id: str, modality: str) -> None:
             try:
                 async with semaphore:
+                    endpoint = "images" if modality == "image" else "videos"
                     status, body = await proxy_json(
                         "GET",
-                        f"/videos/{quote(task_id, safe='')}",
+                        f"/{endpoint}/{quote(task_id, safe='')}",
                         headers=_user_headers(owner_id=owner_id) or None,
                     )
                     if status < 400:
@@ -482,23 +493,27 @@ def create_app(
                 pass
 
         await asyncio.gather(
-            *(refresh_one(task_id, owner_id) for task_id, owner_id in store.active_jobs())
+            *(
+                refresh_one(task_id, owner_id, modality)
+                for task_id, owner_id, modality in store.active_jobs()
+            )
         )
 
     async def cleanup_jobs() -> None:
-        async def delete_one(task_id: str, owner_id: str) -> None:
+        async def delete_one(task_id: str, owner_id: str, modality: str) -> None:
+            endpoint = "images" if modality == "image" else "videos"
             with suppress(httpx.HTTPError):
                 await proxy_json(
                     "DELETE",
-                    f"/videos/{quote(task_id, safe='')}",
+                    f"/{endpoint}/{quote(task_id, safe='')}",
                     headers=_user_headers(owner_id=owner_id) or None,
                 )
             store.delete(task_id)
 
         await asyncio.gather(
             *(
-                delete_one(task_id, owner_id)
-                for task_id, owner_id in store.expired_jobs(int(time.time()))
+                delete_one(task_id, owner_id, modality)
+                for task_id, owner_id, modality in store.expired_jobs(int(time.time()))
             )
         )
 

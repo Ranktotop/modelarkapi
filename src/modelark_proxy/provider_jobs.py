@@ -87,11 +87,12 @@ class ProviderJobStore:
         request: dict[str, Any],
         *,
         slug: str | None = None,
+        prefix: str = "vid",
         upstream: dict[str, Any] | None = None,
         worker: bool = False,
     ) -> dict[str, Any]:
         now = int(time.time())
-        job_id = f"vid-{slug or provider}-{uuid.uuid4().hex}"
+        job_id = f"{prefix}-{slug or provider}-{uuid.uuid4().hex}"
         with self.lock, self.connection:
             self.connection.execute(
                 """

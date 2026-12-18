@@ -15,7 +15,7 @@ from typing import Any
 from .model_prices import ModelPrices
 from .prompt_guides import PromptGuides
 
-VENDOR_PREFIXES = ("dreamina-", "bytedance-")
+VENDOR_PREFIXES = ("dreamina-", "bytedance-", "dola-")
 DROPPED_TOKENS = {"generate"}
 
 
@@ -53,6 +53,12 @@ def export_model_list(
         guide_url = None
         if guide and public_base_url:
             guide_url = f"{public_base_url.rstrip('/')}/v1/prompt-guides/{guide.id}"
+        modalities = capabilities.get("modalities") or ["video"]
+        mode = (
+            "image_generation"
+            if "image" in modalities and "video" not in modalities
+            else "video_generation"
+        )
         entries.append(
             {
                 "model_name": name_template.format(
@@ -65,7 +71,7 @@ def export_model_list(
                     **prices.for_model(model["id"]),
                 },
                 "model_info": {
-                    "mode": "video_generation",
+                    "mode": mode,
                     "provider": capabilities.get("provider", model.get("owned_by")),
                     "capabilities": capabilities,
                     "prompt_guide_url": guide_url,

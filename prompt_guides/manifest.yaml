@@ -75,3 +75,33 @@ guides:
     language: de
     updated: 2026-12-17
     models: [muse-video-]
+  - id: nano_banana
+    file: nano_banana.md
+    title: Google Nano Banana Prompting Guide
+    language: de
+    updated: 2026-12-18
+    models: [gemini-nano-banana-, gemini-3-pro-image, gemini-3.1-flash-]
+  - id: seedream
+    file: seedream.md
+    title: BytePlus Seedream Prompting Guide
+    language: de
+    updated: 2026-12-18
+    models: [dola-seedream-, seedream-]
+  - id: muse_image
+    file: muse_image.md
+    title: Meta Muse Image 2 Prompting Guide
+    language: de
+    updated: 2026-12-18
+    models: [muse-image-]
+  - id: kling_image
+    file: kling_image.md
+    title: Kling Image Prompting Guide
+    language: de
+    updated: 2026-12-18
+    models: [kling-image-]
+  - id: gpt_image
+    file: gpt_image.md
+    title: OpenAI GPT Image 2.6 Prompting Guide
+    language: de
+    updated: 2026-12-18
+    models: [gpt-image-]

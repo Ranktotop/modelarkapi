@@ -53,6 +53,7 @@ from .ids import (
     encode_character_id,
     encode_video_id,
 )
+from .images import ImageService, list_image_models
 from .litellm_export import export_model_list
 from .mcp_server import MCPHandler
 from .media import REFERENCE_SIZE_LIMITS, MediaStore, UploadTooLarge, upload_chunks
@@ -271,6 +272,10 @@ OPENAPI_TAGS = [
         "description": "OpenAI Videos API: create, edit, extend, remix, list, download.",
     },
     {
+        "name": "Images",
+        "description": "Unified & OpenAI-compatible Image Generation API (Nano Banana, Seedream, Muse Image 2, Kling Image, GPT Image 2.6).",
+    },
+    {
         "name": "Characters",
         "description": "Reusable Kling characters for `/v1/videos`.",
     },
@@ -309,6 +314,7 @@ OPENAPI_TAGS = [
 _TAG_PREFIXES = (
     ("/v1/videos/characters", "Characters"),
     ("/v1/videos", "Videos"),
+    ("/v1/images", "Images"),
     ("/v1/models", "Models"),
     ("/v1/prompt-guides", "Models"),
     ("/v1/litellm", "Models"),
@@ -343,6 +349,7 @@ def create_app(
     kling_transport: httpx.AsyncBaseTransport | None = None,
     alibaba_transport: httpx.AsyncBaseTransport | None = None,
     meta_transport: httpx.AsyncBaseTransport | None = None,
+    image_transport: httpx.AsyncBaseTransport | None = None,
     vertex_token_source: TokenSource | None = None,
     reference_transport: httpx.AsyncBaseTransport | None = None,
     reference_resolver: Callable[[str], list[str]] | None = None,
@@ -526,6 +533,22 @@ def create_app(
         ),
     )
     openai_http = httpx.AsyncClient(timeout=check_timeout)
+    image_http = httpx.AsyncClient(
+        timeout=180.0,
+        transport=image_transport,
+        limits=httpx.Limits(
+            max_connections=settings.max_upstream_connections,
+            max_keepalive_connections=settings.max_keepalive_connections,
+        ),
+    )
+    image_service = ImageService(
+        provider_jobs=provider_jobs,
+        outputs=outputs,
+        media=media,
+        references=references,
+        http=image_http,
+        vertex_token_source=vertex_token_source,
+    )
     if settings.meta_configured:
         enabled_providers.append(
             MetaProvider(
@@ -837,6 +860,7 @@ def create_app(
             await meta_api.aclose()
             await meta_http.aclose()
             await openai_http.aclose()
+            await image_http.aclose()
 
     app = FastAPI(
         title="AI Video Studio API",
@@ -1050,6 +1074,7 @@ def create_app(
                 failures.append(exc)
         if failures and len(failures) == len(sources):
             raise failures[0]
+        models.extend(list_image_models(rt.settings))
         for model in models:
             guide = prompt_guides.for_model(model["id"])
             model["links"] = {"prompt_guide": guide.summary()["url"] if guide else None}
@@ -1399,6 +1424,7 @@ def create_app(
                     videos.extend(
                         provider_jobs.to_video(job)
                         for job in provider_jobs.list(provider=name, limit=500)
+                        if not str(job["id"]).startswith("img-")
                     )
             except (
                 ApiError,
@@ -2017,7 +2043,87 @@ def create_app(
         await _evict_user_runtime(user_id)
         return {"deleted": True, "id": user_id}
 
+    # --- Unified & OpenAI-Compatible Image Generation API -------------------
+
+    @app.get("/v1/images")
+    async def list_images_route(limit: int = 50) -> dict[str, Any]:
+        return {"object": "list", "data": image_service.list_jobs(limit=limit)}
+
+    @app.post("/v1/images")
+    async def create_image_route(request: Request) -> dict[str, Any]:
+        body = await json_body(request)
+        job, _ = await image_service.create_image_job(active_runtime().settings, body)
+        return job
+
+    @app.get("/v1/images/{image_id}")
+    async def get_image_route(image_id: str) -> dict[str, Any]:
+        return image_service.get_job(image_id)
+
+    @app.delete("/v1/images/{image_id}")
+    async def delete_image_route(image_id: str) -> dict[str, Any]:
+        return image_service.delete_job(image_id)
+
+    @app.get("/v1/images/{image_id}/content")
+    async def get_image_content_route(image_id: str, output: int = 0):
+        path, mime = image_service.output_path(image_id, output=output)
+        return FileResponse(path, media_type=mime)
+
+    @app.post("/v1/images/generations")
+    async def openai_images_generations(request: Request) -> dict[str, Any]:
+        import base64 as _b64
+
+        body = await json_body(request)
+        job, images = await image_service.create_image_job(active_runtime().settings, body)
+        return {
+            "created": job["created_at"],
+            "id": job["id"],
+            "data": [
+                {
+                    "b64_json": _b64.b64encode(raw).decode("ascii"),
+                    "mime_type": mime,
+                }
+                for raw, mime in images
+            ],
+        }
+
+    @app.post("/v1/images/edits")
+    async def openai_images_edits(request: Request) -> dict[str, Any]:
+        import base64 as _b64
+
+        content_type = request.headers.get("content-type", "")
+        if content_type.startswith("multipart/form-data"):
+            form = await request.form()
+            body: dict[str, Any] = {}
+            refs: list[str] = []
+            for key, value in form.multi_items():
+                if isinstance(value, StarletteUploadFile):
+                    raw = await value.read()
+                    mime = value.content_type or "image/png"
+                    refs.append(f"data:{mime};base64,{_b64.b64encode(raw).decode('ascii')}")
+                else:
+                    body[key] = value
+            if refs:
+                body["reference_urls"] = refs
+        else:
+            body = await json_body(request)
+        job, images = await image_service.create_image_job(active_runtime().settings, body)
+        return {
+            "created": job["created_at"],
+            "id": job["id"],
+            "data": [
+                {
+                    "b64_json": _b64.b64encode(raw).decode("ascii"),
+                    "mime_type": mime,
+                }
+                for raw, mime in images
+            ],
+        }
+
     # --- Built-in Streamable HTTP MCP Server (`/mcp`) -----------------------
+
+    async def _mcp_create_image(_req: Request, data: dict[str, Any]) -> dict[str, Any]:
+        job, _ = await image_service.create_image_job(active_runtime().settings, data)
+        return job
 
     mcp_handler = MCPHandler(
         prompt_guides=prompt_guides,
@@ -2026,6 +2132,8 @@ def create_app(
         get_video=lambda _req, vid: get_video(vid),
         list_videos=lambda _req, query: combined_list(query),
         delete_video=lambda _req, vid: delete_video(vid),
+        create_image=_mcp_create_image,
+        list_images=lambda _req, limit: image_service.list_jobs(limit=limit),
     )
 
     @app.post("/mcp")
