@@ -1766,14 +1766,7 @@ function Studio({
           className={`hf-mobile-tab ${workspace === "image" ? "active" : ""}`}
           onClick={() => setWorkspace("image")}
         >
-          <span className="hf-mobile-tab-icon">
-            <Icon name="image" />
-            {imageModels.length > 0 ? (
-              <em className="hf-mobile-tab-badge">{imageModels.length}</em>
-            ) : (
-              <em className="hf-mobile-tab-dot" aria-hidden="true" />
-            )}
-          </span>
+          <Icon name="image" />
           <span>Bild</span>
         </button>
         <button
