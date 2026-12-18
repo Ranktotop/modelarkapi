@@ -19,6 +19,24 @@ from .prompt_guides import PromptGuides
 from .providers import strip_model_namespace
 
 _MAX_GUIDE_CHARS = 24_000
+_GERMAN_MARKERS = frozenset({
+    "ein", "eine", "einer", "einem", "einen", "der", "die", "das", "den", "dem", "des",
+    "und", "oder", "mit", "auf", "für", "von", "aus", "bei", "nach", "über", "unter",
+    "durch", "zwischen", "während", "im", "am", "zum", "zur", "steht", "wird", "sind",
+    "zeigt", "sagt", "trägt", "blickt", "schaut", "fährt", "beleuchtung", "hintergrund",
+    "vordergrund", "perspektive", "kamera", "stimmung", "typografie", "aufschrift",
+})
+
+
+def _looks_german_outside_quotes(text: str) -> bool:
+    """Detect if the descriptive text (excluding verbatim quoted text/dialogue) is still German."""
+    stripped = re.sub(r'["„“‚‘«»][^"„“‚‘«»]*["„“‚‘«»]', " ", text)
+    words = re.findall(r"[a-zäöüß]+", stripped.lower())
+    if len(words) < 6:
+        return False
+    hits = sum(1 for w in words if w in _GERMAN_MARKERS)
+    umlaut_hits = sum(1 for w in words if any(ch in w for ch in "äöüß"))
+    return hits >= 4 or (hits >= 2 and umlaut_hits >= 2)
 
 
 def optimizer_status(settings: Settings) -> dict[str, Any]:
@@ -73,23 +91,46 @@ def _build_messages(
     guide_markdown: str | None,
     context: dict[str, Any],
 ) -> tuple[str, str]:
-    lang_instruction = (
-        "Write the optimized prompt in natural, idiomatic English (preserve exact quoted on-screen text or spoken dialogue in its original language if the user explicitly requested specific wording)."
-        if target_language == "en"
-        else "Keep the exact same language as the user's input prompt (e.g. German input -> German optimized prompt; English input -> English optimized prompt)."
-    )
+    if target_language == "en":
+        lang_instruction = (
+            'MANDATORY OUTPUT LANGUAGE: Write the ENTIRE "optimized_prompt" in natural, idiomatic ENGLISH — '
+            "even though the Prompting Guide and the user's draft are written in German! "
+            "Translate ALL descriptive, visual, composition, camera, lighting, mood, and action instructions into English.\n"
+            "   CRITICAL VERBATIM EXCEPTION (NEVER TRANSLATE): Any literal text meant to appear visibly inside the image/video "
+            "(signs, posters, headlines, labels, logos, slogans, book covers, UI text) and any spoken dialogue, voiceover, or quoted speech "
+            'MUST be preserved VERBATIM in its exact original language and spelling inside straight double quotes ("..."). '
+            'Even if the user wrote the on-image text or quote without quotation marks (e.g. "mit der Aufschrift Frischer Kaffee"), '
+            'keep that exact German text untranslated inside double quotes ("Frischer Kaffee"). '
+            'For non-English spoken dialogue in video prompts, explicitly name the spoken language before the quote (e.g. she says in German: "Willkommen in meinem Studio").'
+        )
+        user_lang_footer = (
+            "\n\nREQUIRED OUTPUT LANGUAGE FOR \"optimized_prompt\": ENGLISH.\n"
+            "Translate all descriptive/visual/camera/style instructions into natural English, "
+            "but NEVER translate literal text shown inside the image/video or spoken quotes/dialogue — "
+            'keep those verbatim in their original language inside "...".'
+        )
+    else:
+        lang_instruction = (
+            "Keep the exact same language as the user's input prompt "
+            "(e.g. German input -> German optimized prompt; English input -> English optimized prompt). "
+            'Preserve any literal on-image text, signage, labels, or spoken dialogue/quotes verbatim in their original wording inside double quotes ("...").'
+        )
+        user_lang_footer = (
+            "\n\nREQUIRED OUTPUT LANGUAGE FOR \"optimized_prompt\": SAME LANGUAGE AS THE USER DRAFT PROMPT.\n"
+            'Preserve any literal on-image text or spoken quotes verbatim inside "...".'
+        )
 
     system_prompt = (
         "You are an expert prompt engineer for AI video and image generation models.\n"
         "Your job is to refine the user's draft prompt so it follows the target model's official Prompting Guide.\n\n"
         "STRICT RULES:\n"
-        "1. Preserve the user's core intent, subject, action, mood, and specific details 100%. Do NOT invent unrelated plot twists, new characters, or contradictions.\n"
-        "2. Restructure and clarify the prompt using the target model's recommended anatomy (subject, motion/composition, camera/lens, lighting, atmosphere, audio/continuity where relevant).\n"
-        "3. If references are attached, use the exact reference-addressing syntax recommended in the target model's guide (e.g. Image 1 / Video 1 for HappyWan, @Image1 for Muse Image 2, <<<image_1>>> for Kling Omni).\n"
-        f"4. {lang_instruction}\n"
+        f"1. {lang_instruction}\n"
+        "2. Preserve the user's core intent, subject, action, mood, and specific details 100%. Do NOT invent unrelated plot twists, new characters, or contradictions.\n"
+        "3. Restructure and clarify the prompt using the target model's recommended anatomy (subject, motion/composition, camera/lens, lighting, atmosphere, audio/continuity where relevant). Remember: the Prompting Guide below is written in German for reference only — do NOT let its language override Rule 1.\n"
+        "4. If references are attached, use the exact reference-addressing syntax recommended in the target model's guide (e.g. Image 1 / Video 1 for HappyWan, @Image1 for Muse Image 2, <<<image_1>>> for Kling Omni).\n"
         "5. Output ONLY a valid JSON object with exactly two string keys:\n"
-        '   - "optimized_prompt": the final ready-to-use prompt text (no preamble, no markdown headings, no explanations).\n'
-        '   - "summary": a single concise German sentence (max 110 chars) describing what was improved (e.g. "Kameraführung, Lichtstimmung und klare Szenenstruktur für HappyWan ergänzt.").\n'
+        '   - "optimized_prompt": the final ready-to-use prompt text in the required language from Rule 1 (no preamble, no markdown headings, no explanations).\n'
+        '   - "summary": a single concise German sentence (max 110 chars) summarizing what was improved (e.g. "Kameraführung, Lichtstimmung und klare Szenenstruktur ergänzt.").\n'
     )
 
     guide_section = ""
@@ -126,6 +167,7 @@ def _build_messages(
         + guide_section
         + "\nUSER DRAFT PROMPT:\n"
         + prompt.strip()
+        + user_lang_footer
     )
     return system_prompt, user_message
 
@@ -168,16 +210,39 @@ class PromptOptimizer:
 
         provider = str(status["provider"])
         llm_model = str(status["model"])
-        if provider == "openai":
-            raw_text = await self._call_openai(settings, llm_model, system_prompt, user_message)
-        else:
-            raw_text = await self._call_gemini(settings, llm_model, system_prompt, user_message)
+
+        async def _run_llm(sys_p: str, usr_m: str) -> str:
+            if provider == "openai":
+                return await self._call_openai(settings, llm_model, sys_p, usr_m)
+            return await self._call_gemini(settings, llm_model, sys_p, usr_m)
+
+        raw_text = await _run_llm(system_prompt, user_message)
 
         parsed = _extract_json_object(raw_text)
         optimized = str(parsed.get("optimized_prompt") or "").strip()
         if not optimized:
             raise ApiError("LLM hat keinen optimierten Prompt zurückgegeben.", 502, "empty_optimizer_response")
         summary = str(parsed.get("summary") or "").strip()
+
+        # Defensive check: if EN was requested but the model slipped into German
+        # (due to the German Prompting Guide context), run a clean translation pass
+        # that strictly preserves any verbatim in-image text or spoken quotes.
+        if target_language == "en" and _looks_german_outside_quotes(optimized):
+            fix_system = (
+                "You translate AI image/video generation prompts into natural, idiomatic English.\n"
+                "CRITICAL RULE: NEVER translate any literal text meant to appear visibly inside the image/video "
+                "(signs, posters, headlines, labels, logos, slogans) or any spoken dialogue/quotes — "
+                'preserve those VERBATIM in their exact original language and spelling inside straight double quotes ("..."). '
+                "Translate ONLY the surrounding descriptive, visual, camera, lighting, and action instructions into English.\n"
+                'Output ONLY valid JSON: {"optimized_prompt": "..."}'
+            )
+            fix_user = f"Translate this prompt to English (keep literal on-image text and quotes verbatim in their original language):\n\n{optimized}"
+            fix_raw = await _run_llm(fix_system, fix_user)
+            fix_parsed = _extract_json_object(fix_raw)
+            fixed_opt = str(fix_parsed.get("optimized_prompt") or "").strip()
+            if fixed_opt:
+                optimized = fixed_opt
+
         return {
             "optimized_prompt": optimized,
             "summary": summary,

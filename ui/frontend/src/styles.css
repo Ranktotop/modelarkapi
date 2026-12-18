@@ -4198,8 +4198,8 @@ svg {
 }
 
 .hf-lang-toggle button.active {
-  background: rgba(255, 255, 255, 0.12);
-  color: var(--text);
+  background: var(--lime-soft);
+  color: var(--lime);
 }
 
 .hf-optimize-banner {

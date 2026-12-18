@@ -176,3 +176,87 @@ async def test_prompt_optimizer_requires_openai_or_gemini_key(tmp_path: Path):
             json={"prompt": "test", "model": "happywan"},
         )
         assert res.status_code == 400
+
+
+def test_german_detection_ignores_verbatim_quotes():
+    from modelark_proxy.prompt_optimizer import _looks_german_outside_quotes
+
+    # English descriptive text with verbatim German on-image text & dialogue -> NOT German
+    en_with_quotes = (
+        'Commercial product photography of a wooden cafe sign reading "Frischer Kaffee" '
+        'in warm morning light while a barista says in German: "Willkommen in meinem Studio".'
+    )
+    assert _looks_german_outside_quotes(en_with_quotes) is False
+
+    # German descriptive text -> detected as German
+    de_prompt = (
+        'Ein modernes Café-Schild aus warmem Holz mit der Aufschrift „Frischer Kaffee“ '
+        'im sanften Morgenlicht und ruhiger Stimmung.'
+    )
+    assert _looks_german_outside_quotes(de_prompt) is True
+
+
+@pytest.mark.asyncio
+async def test_prompt_optimizer_retries_translation_if_en_slips_into_german(tmp_path: Path):
+    calls: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        calls.append(body)
+        if len(calls) == 1:
+            # Simulate LLM ignoring EN rule and returning German
+            reply = {
+                "optimized_prompt": (
+                    'Ein modernes Café-Schild aus warmem Holz mit der Aufschrift „Frischer Kaffee“ '
+                    'im sanften Morgenlicht und hochwertiger Produktfotografie.'
+                ),
+                "summary": "Licht und Typografie ergänzt.",
+            }
+        else:
+            # Second pass translates descriptive text to English while preserving German sign text
+            reply = {
+                "optimized_prompt": (
+                    'A modern wooden cafe sign reading "Frischer Kaffee" in warm morning light, '
+                    "high-end product photography."
+                )
+            }
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": json.dumps(reply)}}]},
+        )
+
+    settings = Settings(
+        openai_api_key="sk-test-openai",
+        provider_job_db=tmp_path / "jobs.db",
+        asset_job_db=tmp_path / "assets.db",
+        media_dir=tmp_path / "media",
+        output_dir=tmp_path / "outputs",
+    )
+    app = create_app(
+        settings,
+        image_transport=httpx.MockTransport(handler),
+        validate_startup_credentials=False,
+    )
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://proxy"
+        ) as client,
+    ):
+        res = await client.post(
+            "/v1/prompts/optimize",
+            json={
+                "prompt": 'Ein Café-Schild mit der Aufschrift "Frischer Kaffee"',
+                "model": "gemini-nano-banana-3",
+                "modality": "image",
+                "task": "text_to_image",
+                "target_language": "en",
+            },
+        )
+        assert res.status_code == 200
+        data = res.json()
+        assert len(calls) == 2
+        assert '"Frischer Kaffee"' in data["optimized_prompt"]
+        assert "wooden cafe sign" in data["optimized_prompt"]
+        assert "NEVER TRANSLATE" in calls[0]["messages"][0]["content"]
+        assert "REQUIRED OUTPUT LANGUAGE" in calls[0]["messages"][1]["content"]
