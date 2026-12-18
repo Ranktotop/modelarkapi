@@ -80,7 +80,8 @@ export function AssetsWorkspace({
             onClick={() => setSection("all")}
           >
             <Icon name="folder" />
-            <span>Alle Assets</span>
+            <span className="nav-label-full">Alle Assets</span>
+            <span className="nav-label-short">Alle</span>
             <em>{elements.length + voices.length + references.length}</em>
           </button>
           <button

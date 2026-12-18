@@ -316,7 +316,8 @@ export function SettingsWorkspace({ user, onConfigChanged }: SettingsWorkspacePr
           onClick={() => setTab("providers")}
         >
           <Icon name="shield" />
-          <span>Provider-Keys</span>
+          <span className="nav-label-full">Provider-Keys</span>
+          <span className="nav-label-short">Provider</span>
           <em>{providers.filter(p => p.configured).length}/{providers.length || 6}</em>
         </button>
         <button
@@ -325,7 +326,8 @@ export function SettingsWorkspace({ user, onConfigChanged }: SettingsWorkspacePr
           onClick={() => setTab("tokens")}
         >
           <Icon name="key" />
-          <span>REST &amp; MCP Keys</span>
+          <span className="nav-label-full">REST &amp; MCP Keys</span>
+          <span className="nav-label-short">REST / MCP</span>
           <em>{tokens.filter(t => t.active).length}</em>
         </button>
         <button
@@ -334,7 +336,8 @@ export function SettingsWorkspace({ user, onConfigChanged }: SettingsWorkspacePr
           onClick={() => setTab("account")}
         >
           <Icon name="users" />
-          <span>{isAdmin ? "Benutzer & Konto" : "Passwort"}</span>
+          <span className="nav-label-full">{isAdmin ? "Benutzer & Konto" : "Passwort"}</span>
+          <span className="nav-label-short">{isAdmin ? "Konto" : "Passwort"}</span>
           {isAdmin && <em>{users.length}</em>}
         </button>
       </aside>

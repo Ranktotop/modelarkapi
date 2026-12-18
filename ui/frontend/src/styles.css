@@ -2277,6 +2277,10 @@ svg {
   text-align: left;
 }
 
+.hf-assets-nav-item .nav-label-short {
+  display: none;
+}
+
 .hf-assets-nav-item em {
   font-style: normal;
   font-size: 11px;
@@ -3031,6 +3035,11 @@ svg {
     overflow: visible;
   }
 
+  .hf-workflow-pill {
+    min-height: 34px;
+    padding: 0 10px;
+  }
+
   .hf-sidebar-footer {
     position: static;
     bottom: auto;
@@ -3089,8 +3098,10 @@ svg {
     align-items: center;
     gap: 6px;
     overflow-x: auto;
-    padding: 2px 0 4px;
+    padding: 2px 26px 4px 0;
     scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 28px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 28px), transparent 100%);
   }
 
   .hf-provider-tabs::-webkit-scrollbar {
@@ -3139,25 +3150,18 @@ svg {
 
   .hf-assets-layout {
     grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+    align-content: start;
     padding: 12px;
     gap: 12px;
   }
 
-  .hf-assets-sidebar,
-  .hf-settings-sidebar {
+  .hf-assets-sidebar:not(.hf-settings-sidebar) {
     position: static;
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    overflow-x: auto;
-    gap: 6px;
-    padding: 6px;
-    scrollbar-width: none;
-  }
-
-  .hf-assets-sidebar::-webkit-scrollbar,
-  .hf-settings-sidebar::-webkit-scrollbar {
-    display: none;
+    display: block;
+    overflow: visible;
+    padding: 4px;
+    border-radius: 14px;
   }
 
   .hf-assets-sidebar-head,
@@ -3167,18 +3171,74 @@ svg {
   }
 
   .hf-assets-nav {
-    display: flex;
-    flex-direction: row;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .hf-assets-sidebar:not(.hf-settings-sidebar) .hf-assets-nav-item {
+    position: relative;
+    width: 100%;
+    height: auto;
+    min-height: 52px;
+    padding: 8px 4px 7px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    flex-direction: column;
     align-items: center;
-    gap: 6px;
+    justify-content: center;
+    gap: 4px;
+  }
+
+  .hf-assets-sidebar:not(.hf-settings-sidebar) .hf-assets-nav-item svg {
+    width: 16px;
+    height: 16px;
     flex: none;
   }
 
-  .hf-assets-nav-item {
-    width: auto;
-    flex: 0 0 auto;
+  .hf-assets-sidebar:not(.hf-settings-sidebar) .hf-assets-nav-item span {
+    flex: none;
+    text-align: center;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.15;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
-    padding: 8px 12px;
+  }
+
+  .hf-assets-sidebar:not(.hf-settings-sidebar) .hf-assets-nav-item .nav-label-full {
+    display: none;
+  }
+
+  .hf-assets-sidebar:not(.hf-settings-sidebar) .hf-assets-nav-item .nav-label-short {
+    display: block;
+  }
+
+  .hf-assets-sidebar:not(.hf-settings-sidebar) .hf-assets-nav-item em {
+    position: absolute;
+    top: 4px;
+    right: 5px;
+    font-size: 9.5px;
+    font-weight: 700;
+    line-height: 1.3;
+    padding: 1px 5px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-dim);
+  }
+
+  .hf-assets-sidebar:not(.hf-settings-sidebar) .hf-assets-nav-item.active {
+    background: var(--lime-soft);
+    border-color: rgba(209, 254, 23, 0.34);
+    color: var(--lime);
+  }
+
+  .hf-assets-sidebar:not(.hf-settings-sidebar) .hf-assets-nav-item.active em {
+    background: rgba(209, 254, 23, 0.18);
+    color: var(--lime);
   }
 
   .hf-retention-chip {
@@ -3330,8 +3390,19 @@ svg {
     padding: 0 10px;
   }
 
+  .hf-dock-controls {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    padding-bottom: 0;
+    gap: 6px;
+  }
+
+  .hf-dock-pill.select-pill select {
+    font-size: 13px;
+  }
+
   .hf-image-canvas {
-    padding: 12px 12px 240px;
+    padding: 12px 12px 275px;
   }
 
   .hf-image-grid.mode-masonry,
@@ -3896,23 +3967,20 @@ svg {
 @media (max-width: 960px) {
   .hf-settings-layout {
     grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+    align-content: start;
     padding: 12px;
     gap: 12px;
   }
 
   .hf-settings-sidebar {
     position: static;
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    overflow-x: auto;
-    gap: 6px;
-    padding: 6px;
-    scrollbar-width: none;
-  }
-
-  .hf-settings-sidebar::-webkit-scrollbar {
-    display: none;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    padding: 4px;
+    overflow: visible;
+    border-radius: 14px;
   }
 
   .hf-settings-sidebar .hf-assets-sidebar-head,
@@ -3921,19 +3989,68 @@ svg {
     display: none;
   }
 
-  .hf-settings-sidebar .hf-assets-nav {
-    display: flex;
-    flex-direction: row;
+  .hf-settings-sidebar .hf-assets-nav-item {
+    position: relative;
+    width: 100%;
+    height: auto;
+    min-height: 54px;
+    padding: 8px 4px 7px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    flex-direction: column;
     align-items: center;
-    gap: 6px;
+    justify-content: center;
+    gap: 4px;
+  }
+
+  .hf-settings-sidebar .hf-assets-nav-item svg {
+    width: 16px;
+    height: 16px;
     flex: none;
   }
 
-  .hf-settings-sidebar .hf-assets-nav-item {
-    width: auto;
-    flex: 0 0 auto;
+  .hf-settings-sidebar .hf-assets-nav-item span {
+    flex: none;
+    text-align: center;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.15;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
-    padding: 8px 12px;
+  }
+
+  .hf-settings-sidebar .hf-assets-nav-item .nav-label-full {
+    display: none;
+  }
+
+  .hf-settings-sidebar .hf-assets-nav-item .nav-label-short {
+    display: block;
+  }
+
+  .hf-settings-sidebar .hf-assets-nav-item em {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    font-size: 9.5px;
+    font-weight: 700;
+    line-height: 1.3;
+    padding: 1px 5px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-dim);
+  }
+
+  .hf-settings-sidebar .hf-assets-nav-item.active {
+    background: var(--lime-soft);
+    border-color: rgba(209, 254, 23, 0.34);
+    color: var(--lime);
+  }
+
+  .hf-settings-sidebar .hf-assets-nav-item.active em {
+    background: rgba(209, 254, 23, 0.18);
+    color: var(--lime);
   }
 
   .hf-provider-grid,
