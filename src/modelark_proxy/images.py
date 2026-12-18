@@ -519,7 +519,10 @@ class ImageService:
             raise ProviderUnavailable("Meta API key is not configured")
         prompt = str(data.get("prompt") or "").strip()
         ratio = str(data.get("aspect_ratio") or "auto")
+        resolution = str(data.get("resolution") or spec.default_resolution).upper()
         size = str(data.get("size") or "").strip()
+        if not size and ratio and ratio != "auto":
+            size = _ratio_to_pixels(ratio, resolution)
         refs = _extract_reference_urls(data)
         base = settings.meta_base_url.rstrip("/")
         headers = {"Authorization": f"Bearer {settings.meta_api_key}"}
@@ -531,8 +534,6 @@ class ImageService:
         }
         if size:
             payload["size"] = size
-        elif ratio and ratio != "auto":
-            payload["aspect_ratio"] = ratio
         if data.get("n"):
             payload["n"] = max(1, min(int(data["n"]), spec.max_outputs))
 

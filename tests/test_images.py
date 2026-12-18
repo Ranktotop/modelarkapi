@@ -183,12 +183,16 @@ async def test_unified_and_openai_image_generation_and_mcp(tmp_path: Path):
         assert all(not v["id"].startswith("img-") for v in videos)
 
         # 2. Meta Muse Image 2 via OpenAI-compatible /v1/images/generations
+        captured.clear()
         gen = await client.post(
             "/v1/images/generations",
             json={"model": "muse-image-2.0", "prompt": "Lisbon bookstore", "aspect_ratio": "3:2"},
         )
         assert gen.status_code == 200
         assert gen.json()["data"][0]["b64_json"] == FAKE_PNG_B64
+        meta_body = json.loads(captured[0].content)
+        assert "aspect_ratio" not in meta_body
+        assert meta_body["size"] == "2048x1344"
 
         # 3. OpenAI GPT Image 2.6 Sunburst with quality + transparent background + edit
         gpt = await client.post(
