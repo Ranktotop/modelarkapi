@@ -63,6 +63,7 @@ export type AdminUser = {
 export type Reference = {
   id: string;
   url: string;
+  preview_url?: string;
   media_type: string;
   kind: MediaKind;
   filename?: string;

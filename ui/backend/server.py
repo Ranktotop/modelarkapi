@@ -1000,7 +1000,39 @@ def create_app(
         status, body = await proxy_json(
             "POST", "/media/references", files=files, timeout=600
         )
+        if status < 400 and isinstance(body, dict) and isinstance(body.get("data"), list):
+            for item in body["data"]:
+                if isinstance(item, dict) and item.get("id"):
+                    item["preview_url"] = f"/api/references/{quote(str(item['id']), safe='')}"
         return JSONResponse(body, status_code=status)
+
+    @app.get("/api/references/{reference_id}")
+    async def get_reference(reference_id: str):
+        url = f"/media/references/{quote(reference_id, safe='')}"
+        req = proxy.build_request("GET", url)
+        response = await proxy.send(req, stream=True)
+        if response.is_error:
+            content = await response.aread()
+            await response.aclose()
+            try:
+                body = json.loads(content)
+            except ValueError:
+                body = {"error": "reference_not_found"}
+            return JSONResponse(body, status_code=response.status_code)
+
+        async def stream() -> AsyncIterator[bytes]:
+            try:
+                async for chunk in response.aiter_bytes():
+                    yield chunk
+            finally:
+                await response.aclose()
+
+        content_type = response.headers.get("content-type") or "application/octet-stream"
+        return StreamingResponse(
+            stream(),
+            media_type=content_type,
+            headers={"Cache-Control": "private, max-age=300"},
+        )
 
     @app.delete("/api/references/{reference_id}")
     async def delete_reference(reference_id: str) -> JSONResponse:

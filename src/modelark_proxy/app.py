@@ -1309,6 +1309,10 @@ def create_app(
             raise
         return MediaReferenceList(data=references)
 
+    @app.get("/v1/media/references/{reference_id}", include_in_schema=False)
+    async def get_reference_media(reference_id: str):
+        return await reference_media(reference_id)
+
     @app.delete("/v1/media/references/{reference_id}")
     async def delete_reference(reference_id: str) -> dict[str, Any]:
         return {"id": reference_id, "deleted": media.remove(reference_id)}

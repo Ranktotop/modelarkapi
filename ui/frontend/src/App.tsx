@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api } from "./api";
+import { api, fileFromImageUrl, referencePreviewUrl } from "./api";
 import { AssetLibrary } from "./AssetLibrary";
 import type { AssetRef } from "./AssetLibrary";
 import { loginBackground } from "./assets";
@@ -738,10 +738,7 @@ function Studio({
     setMobileVideoPane("create");
     setError("");
     try {
-      const resp = await fetch(imageUrl, { credentials: "same-origin" });
-      if (!resp.ok) throw new Error("Bild konnte nicht für Video-Animation geladen werden");
-      const blob = await resp.blob();
-      const file = new File([blob], "studio-image.png", { type: blob.type || "image/png" });
+      const file = await fileFromImageUrl(imageUrl, "studio-image");
       await uploadFiles([file]);
       const supportsFirstFrame = !modeUnavailable(capabilities, "first_frame");
       setMode(supportsFirstFrame ? "first_frame" : "multimodal");
@@ -1095,7 +1092,7 @@ function Studio({
                           {references.map((item, index) => (
                             <div className="hf-ref-item" key={item.id}>
                               {item.kind === "image" ? (
-                                <img className="hf-ref-thumb" src={item.url} alt={item.filename || "Referenz"} />
+                                <img className="hf-ref-thumb" src={referencePreviewUrl(item)} alt={item.filename || "Referenz"} />
                               ) : (
                                 <div className={`hf-ref-thumb icon kind-${item.kind}`}>
                                   <Icon name={item.kind === "video" ? "video" : "audio"} />

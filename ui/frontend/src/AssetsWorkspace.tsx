@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api } from "./api";
+import { api, referencePreviewUrl } from "./api";
 import type { AssetRef } from "./AssetLibrary";
 import { Icon } from "./icons";
 import type { Reference } from "./types";
@@ -156,7 +156,7 @@ export function AssetsWorkspace({
                 <div className="hf-asset-card" key={ref.id}>
                   <div className="hf-asset-thumb">
                     {ref.kind === "image" ? (
-                      <img src={ref.url} alt={ref.filename || "Upload"} />
+                      <img src={referencePreviewUrl(ref)} alt={ref.filename || "Upload"} />
                     ) : (
                       <div className="hf-asset-thumb-icon">
                         <Icon name={ref.kind === "video" ? "video" : "audio"} />

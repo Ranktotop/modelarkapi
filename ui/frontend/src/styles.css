@@ -1905,8 +1905,14 @@ svg {
 
 .hf-tile-overlay-bottom {
   position: absolute;
-  bottom: 10px;
+  left: 10px;
   right: 10px;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
   opacity: 0;
   transition: opacity 0.15s;
 }
@@ -2063,6 +2069,12 @@ svg {
   height: 24px;
   border-radius: 5px;
   object-fit: cover;
+}
+
+.hf-dock-ref-idx {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--lime);
 }
 
 .hf-dock-ref-chip button {

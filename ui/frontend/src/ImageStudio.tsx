@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api } from "./api";
+import { api, fileFromImageUrl, referencePreviewUrl } from "./api";
 import {
   groupModels,
   parameterDefault,
@@ -56,7 +56,9 @@ export function ImageStudio({
   const [previousPrompt, setPreviousPrompt] = useState<string | null>(null);
   const [optSummary, setOptSummary] = useState<{ text: string; llm: string } | null>(null);
   const [error, setError] = useState("");
+  const [attachingUrl, setAttachingUrl] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const promptInput = useRef<HTMLTextAreaElement>(null);
 
   const selectedModel = models.find(item => item.id === modelId);
   const caps = selectedModel?.capabilities;
@@ -170,6 +172,21 @@ export function ImageStudio({
   async function removeReference(ref: Reference) {
     setReferences(current => current.filter(item => item.id !== ref.id));
     await api(`/api/references/${encodeURIComponent(ref.id)}`, { method: "DELETE" }).catch(() => undefined);
+  }
+
+  async function useAsReference(imageUrl: string, indexLabel: number) {
+    if (uploading || attachingUrl) return;
+    setAttachingUrl(imageUrl);
+    setError("");
+    try {
+      const file = await fileFromImageUrl(imageUrl, `bild-ref-${indexLabel}`);
+      await uploadFiles([file]);
+      promptInput.current?.focus();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Bild konnte nicht als Referenz übernommen werden");
+    } finally {
+      setAttachingUrl(null);
+    }
   }
 
   function requestGenerate() {
@@ -299,7 +316,18 @@ export function ImageStudio({
                         <button
                           type="button"
                           className="hf-animate-pill"
+                          disabled={uploading || Boolean(attachingUrl)}
+                          onClick={() => void useAsReference(contentUrl, references.length + 1)}
+                          title="Dieses Bild als Referenz für die nächste Bildgenerierung nutzen"
+                        >
+                          <Icon name="plus" />
+                          {attachingUrl === contentUrl ? "Lädt …" : "Als Referenz"}
+                        </button>
+                        <button
+                          type="button"
+                          className="hf-animate-pill"
                           onClick={() => onAnimateImage(contentUrl, job.prompt)}
+                          title="Dieses Bild als Startbild im Video-Studio animieren"
                         >
                           <Icon name="wand" />
                           Animieren
@@ -379,10 +407,11 @@ export function ImageStudio({
           )}
           {references.length > 0 && (
             <div className="hf-dock-refs">
-              {references.map(ref => (
+              {references.map((ref, idx) => (
                 <div className="hf-dock-ref-chip" key={ref.id}>
-                  <img src={ref.url} alt={ref.filename || "Referenz"} />
-                  <span>{ref.filename || "Referenz"}</span>
+                  <img src={referencePreviewUrl(ref)} alt={ref.filename || `Referenz ${idx + 1}`} />
+                  <span className="hf-dock-ref-idx">#{idx + 1}</span>
+                  <span>{ref.filename || `Bild ${idx + 1}`}</span>
                   <button type="button" onClick={() => void removeReference(ref)} aria-label="Entfernen">
                     <Icon name="close" />
                   </button>
@@ -392,6 +421,7 @@ export function ImageStudio({
           )}
           <div className="hf-dock-composer">
             <textarea
+              ref={promptInput}
               className="hf-dock-textarea"
               rows={2}
               value={prompt}
