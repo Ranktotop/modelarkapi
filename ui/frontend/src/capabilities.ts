@@ -1,6 +1,6 @@
 // Reads a model's capability document (SPEC section 13). v2 documents decide
 // everything; v1-only documents from older proxies keep the previous rules.
-import type { MediaKind, ModelCapabilities } from "./types";
+import type { Job, MediaKind, ModelCapabilities, OutputModality } from "./types";
 
 export const MODE_TASKS: Record<string, string> = {
   text: "text_to_video",
@@ -10,6 +10,9 @@ export const MODE_TASKS: Record<string, string> = {
   edit: "edit",
   extend: "extend",
   stitch: "stitch",
+  text_to_image: "text_to_image",
+  image_to_image: "image_to_image",
+  reference_to_image: "reference_to_image",
 };
 
 const PROVIDER_LABELS: Record<string, string> = {
@@ -213,4 +216,70 @@ export type ResultOutput = { index: number; variants?: string[] };
 export function resultVariants(outputs: ResultOutput[] | undefined): { output: number; variant: string }[] {
   if (!outputs?.length) return [{ output: 0, variant: "video" }];
   return outputs.flatMap(output => (output.variants ?? ["video"]).map(variant => ({ output: output.index, variant })));
+}
+
+/** Modalities a model can output; v1 documents without `outputs.types` produce video. */
+export function modelModalities(caps: ModelCapabilities | undefined): OutputModality[] {
+  const raw = caps?.outputs?.types;
+  if (!raw?.length) return ["video"];
+  const modalities: OutputModality[] = [];
+  if (raw.includes("video")) modalities.push("video");
+  if (raw.includes("image")) modalities.push("image");
+  return modalities.length ? modalities : ["video"];
+}
+
+export function supportsModality(caps: ModelCapabilities | undefined, modality: OutputModality): boolean {
+  return modelModalities(caps).includes(modality);
+}
+
+export function filterModelsByModality<T extends { capabilities: ModelCapabilities }>(
+  models: T[],
+  modality: OutputModality,
+): T[] {
+  return models.filter(model => supportsModality(model.capabilities, modality));
+}
+
+export type ModelSummaryBadges = {
+  status: string[];
+  specs: string[];
+};
+
+/** Compact status & capability chips shown in the Higgsfield-style model picker. */
+export function modelSummaryBadges(caps: ModelCapabilities | undefined): ModelSummaryBadges {
+  const status: string[] = [];
+  const specs: string[] = [];
+  if (!caps) return { status, specs };
+  if (caps.launch_stage === "preview" || caps.launch_stage === "beta") status.push("PREVIEW");
+  if (caps.features?.draft) status.push("DRAFT");
+
+  const resolutions = parameterValues(caps, "text_to_video", "resolution").map(String);
+  const allRes = resolutions.length ? resolutions : (caps.resolutions ?? []);
+  if (allRes.includes("4k")) specs.push("4K");
+  else if (allRes.includes("1080p")) specs.push("1080p");
+  else if (allRes.includes("720p")) specs.push("720p");
+
+  const durations = parameterValues(caps, "text_to_video", "seconds")
+    .map(Number)
+    .filter(value => Number.isFinite(value) && value > 0);
+  if (durations.length >= 2) {
+    const min = Math.min(...durations);
+    const max = Math.max(...durations);
+    specs.push(`${min}s–${max}s`);
+  } else if (durations.length === 1) {
+    specs.push(`${durations[0]}s`);
+  }
+
+  if (caps.tasks?.edit) specs.push("Edit");
+  if (caps.tasks?.extend) specs.push("Extend");
+  if (caps.tasks?.reference_to_video) specs.push("Ref");
+  if (feature(caps, "generate_audio")) specs.push("Audio");
+  return { status, specs };
+}
+
+/** True when a completed 480p draft job can be upgraded to 1080p via draft_task_id. */
+export function canUpgradeDraft(caps: ModelCapabilities | undefined, job: Job | undefined): boolean {
+  if (!caps || !job || job.provider.status !== "completed") return false;
+  if (!caps.features?.draft || !nativeField(caps, "draft_task_id")) return false;
+  if (job.request?.draft_task_id) return false;
+  return String(job.request?.resolution || "") === "480p";
 }

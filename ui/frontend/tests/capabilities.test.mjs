@@ -5,13 +5,18 @@ import {
   availableModes,
   nativeField,
   billingParty,
+  canUpgradeDraft,
   providerLabel,
   continuationOf,
+  filterModelsByModality,
   hasParameter,
+  modelModalities,
+  modelSummaryBadges,
   parameterRange,
   promptRequired,
   resultVariants,
   rolesFor,
+  supportsModality,
   extendsVideos,
   feature,
   groupModels,
@@ -232,4 +237,56 @@ test("native fields follow the model's list and stay open for v1 documents", () 
   assert.equal(nativeField({ native_fields: ["camera_fixed"] }, "priority"), false);
   assert.equal(nativeField({ resolutions: ["720p"] }, "priority"), true);
   assert.equal(nativeField(undefined, "priority"), false);
+});
+
+test("modality helpers split video and image models cleanly", () => {
+  const videoModel = { id: "happywan", capabilities: { provider: "alibaba", outputs: { max: 1, types: ["video"] } } };
+  const imageModel = { id: "muse-image-2.0", capabilities: { provider: "meta", outputs: { max: 4, types: ["image"] } } };
+  const legacyVideo = { id: "seedance", capabilities: { resolutions: ["720p"] } };
+
+  assert.deepEqual(modelModalities(videoModel.capabilities), ["video"]);
+  assert.deepEqual(modelModalities(imageModel.capabilities), ["image"]);
+  assert.deepEqual(modelModalities(legacyVideo.capabilities), ["video"]);
+  assert.equal(supportsModality(imageModel.capabilities, "image"), true);
+  assert.equal(supportsModality(imageModel.capabilities, "video"), false);
+  assert.deepEqual(
+    filterModelsByModality([videoModel, imageModel, legacyVideo], "video").map(m => m.id),
+    ["happywan", "seedance"],
+  );
+  assert.deepEqual(
+    filterModelsByModality([videoModel, imageModel, legacyVideo], "image").map(m => m.id),
+    ["muse-image-2.0"],
+  );
+});
+
+test("modelSummaryBadges and canUpgradeDraft expose preview, draft, and spec pills", () => {
+  const kling45 = {
+    provider: "kling",
+    launch_stage: "preview",
+    parameters: {
+      resolution: { values: ["480p", "1080p"], default: "1080p" },
+      seconds: { values: ["auto", 3, 45], default: 5 },
+    },
+    tasks: { text_to_video: {}, image_to_video: {} },
+    features: { watermark: true, draft: true },
+    native_fields: ["draft_task_id"],
+  };
+  const badges = modelSummaryBadges(kling45);
+  assert.deepEqual(badges.status, ["PREVIEW", "DRAFT"]);
+  assert.deepEqual(badges.specs, ["1080p", "3s–45s"]);
+
+  const draftJob = {
+    id: "vid-kling-1",
+    status: "completed",
+    prompt: "sunset",
+    model: "kling-4.5-preview",
+    mode: "text",
+    created_at: 1,
+    updated_at: 2,
+    request: { resolution: "480p" },
+    provider: { id: "vid-kling-1", status: "completed" },
+  };
+  assert.equal(canUpgradeDraft(kling45, draftJob), true);
+  assert.equal(canUpgradeDraft(kling45, { ...draftJob, request: { resolution: "1080p" } }), false);
+  assert.equal(canUpgradeDraft(kling45, { ...draftJob, request: { resolution: "480p", draft_task_id: "x" } }), false);
 });

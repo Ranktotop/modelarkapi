@@ -1,0 +1,431 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api } from "./api";
+import {
+  groupModels,
+  parameterDefault,
+  parameterValues,
+  providerLabel,
+} from "./capabilities";
+import { Icon } from "./icons";
+import { ConfirmModal, StatusPill } from "./Modals";
+import { ModelPicker } from "./ModelPicker";
+import type { Job, Reference, StudioModel } from "./types";
+
+type ImageStudioProps = {
+  models: StudioModel[];
+  onAnimateImage: (imageUrl: string, prompt: string) => void;
+  onSelectDetails: (job: Job) => void;
+  onSwitchToVideo: () => void;
+};
+
+const UPCOMING_IMAGE_MODELS = [
+  { provider: "Meta", name: "Muse Image 2", spec: "Text & bis 10 Referenzen · $0.01/Bild" },
+  { provider: "Kling", name: "Kling Image 4.0", spec: "2K · 4K · 8K · Bildserien" },
+  { provider: "Google", name: "Imagen / Nano Banana", spec: "Photoreal & Layout" },
+  { provider: "BytePlus", name: "Seedream", spec: "Stil- & Charakterkonsistenz" },
+];
+
+export function ImageStudio({
+  models,
+  onAnimateImage,
+  onSelectDetails,
+  onSwitchToVideo,
+}: ImageStudioProps) {
+  const [modelId, setModelId] = useState("");
+  const [prompt, setPrompt] = useState("");
+  const [ratio, setRatio] = useState("1:1");
+  const [resolution, setResolution] = useState("1024px");
+  const [format, setFormat] = useState("png");
+  const [batchSize, setBatchSize] = useState(1);
+  const [references, setReferences] = useState<Reference[]>([]);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [viewMode, setViewMode] = useState<"masonry" | "square">("masonry");
+  const [filterStatus, setFilterStatus] = useState<"all" | "completed" | "active">("all");
+  const [uploading, setUploading] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const selectedModel = models.find(item => item.id === modelId);
+  const caps = selectedModel?.capabilities;
+  const hasModels = models.length > 0;
+
+  const task = references.length > 0 && caps?.tasks?.image_to_image
+    ? "image_to_image"
+    : references.length > 0 && caps?.tasks?.reference_to_image
+      ? "reference_to_image"
+      : "text_to_image";
+
+  const ratioOptions = parameterValues(caps, task, "aspect_ratio").map(String);
+  const resolutionOptions = parameterValues(caps, task, "resolution").map(String);
+  const formatOptions = parameterValues(caps, task, "output_format").map(String);
+  const maxOutputs = caps?.outputs?.max ?? 4;
+
+  const selectModel = useCallback((id: string) => {
+    setModelId(id);
+    const next = models.find(item => item.id === id);
+    if (!next) return;
+    setRatio(String(parameterDefault(next.capabilities, "text_to_image", "aspect_ratio") ?? "1:1"));
+    setResolution(String(parameterDefault(next.capabilities, "text_to_image", "resolution") ?? "1K"));
+    setFormat(String(parameterValues(next.capabilities, "text_to_image", "output_format")[0] ?? "png"));
+    setBatchSize(1);
+  }, [models]);
+
+  useEffect(() => {
+    if (modelId || !models.length) return;
+    const first = groupModels(models)[0]?.models[0];
+    if (first) selectModel(first.id);
+  }, [modelId, models, selectModel]);
+
+  const loadJobs = useCallback(async () => {
+    const response = await api<{ data: Job[] }>("/api/images");
+    setJobs(response.data);
+  }, []);
+
+  useEffect(() => {
+    loadJobs().catch(() => undefined);
+    const timer = window.setInterval(() => loadJobs().catch(() => undefined), 6000);
+    return () => window.clearInterval(timer);
+  }, [loadJobs]);
+
+  const visibleJobs = useMemo(() => {
+    if (filterStatus === "all") return jobs;
+    if (filterStatus === "completed") return jobs.filter(job => job.provider.status === "completed");
+    return jobs.filter(job => job.provider.status === "queued" || job.provider.status === "in_progress");
+  }, [filterStatus, jobs]);
+
+  async function uploadFiles(files: FileList | File[]) {
+    if (!files.length) return;
+    setUploading(true);
+    setError("");
+    const form = new FormData();
+    Array.from(files).forEach(file => form.append("files", file));
+    try {
+      const response = await api<{ data: Reference[] }>("/api/references", { method: "POST", body: form });
+      setReferences(current => [...current, ...response.data.filter(item => item.kind === "image")]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Bild-Upload fehlgeschlagen");
+    } finally {
+      setUploading(false);
+      if (fileInput.current) fileInput.current.value = "";
+    }
+  }
+
+  async function removeReference(ref: Reference) {
+    setReferences(current => current.filter(item => item.id !== ref.id));
+    await api(`/api/references/${encodeURIComponent(ref.id)}`, { method: "DELETE" }).catch(() => undefined);
+  }
+
+  function requestGenerate() {
+    if (!hasModels || !modelId) return;
+    if (!prompt.trim()) {
+      setError("Bitte beschreibe das gewünschte Bild.");
+      return;
+    }
+    setError("");
+    setConfirming(true);
+  }
+
+  async function generate() {
+    setConfirming(false);
+    setCreating(true);
+    setError("");
+    try {
+      const payload = {
+        model: modelId,
+        ui_mode: task,
+        ui_modality: "image",
+        task,
+        prompt: prompt.trim(),
+        aspect_ratio: ratio,
+        resolution,
+        output_format: format,
+        ...(batchSize > 1 ? { n: batchSize } : {}),
+        ...(references.length
+          ? {
+            references: references.map(item => ({ type: "image", url: item.url, role: "reference" })),
+            ui_references: references.map(item => ({ filename: item.filename, kind: "image" })),
+          }
+          : {}),
+      };
+      const job = await api<Job>("/api/images", { method: "POST", body: JSON.stringify(payload) });
+      setJobs(current => [job, ...current.filter(item => item.id !== job.id)]);
+      setPrompt("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Bildgenerierung fehlgeschlagen");
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function deleteJob(job: Job) {
+    try {
+      await api(`/api/images/${encodeURIComponent(job.id)}`, { method: "DELETE" });
+      setJobs(current => current.filter(item => item.id !== job.id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Bild konnte nicht gelöscht werden");
+    }
+  }
+
+  return (
+    <div className="hf-image-workspace">
+      <div className="hf-canvas-toolbar">
+        <div className="hf-toolbar-left">
+          <span className="hf-toolbar-tab active">
+            <Icon name="image" />
+            Bild-Studio
+            <em className="hf-count-chip">{jobs.length}</em>
+          </span>
+          {!hasModels && <span className="hf-badge status-preview">ARCHITEKTUR BEREIT</span>}
+        </div>
+        <div className="hf-toolbar-right">
+          <div className="hf-segmented compact" role="tablist" aria-label="Status filtern">
+            <button type="button" className={filterStatus === "all" ? "active" : ""} onClick={() => setFilterStatus("all")}>
+              Alle
+            </button>
+            <button type="button" className={filterStatus === "completed" ? "active" : ""} onClick={() => setFilterStatus("completed")}>
+              Fertig
+            </button>
+            <button type="button" className={filterStatus === "active" ? "active" : ""} onClick={() => setFilterStatus("active")}>
+              Aktiv
+            </button>
+          </div>
+          <div className="hf-segmented compact" role="tablist" aria-label="Ansicht">
+            <button type="button" className={viewMode === "masonry" ? "active" : ""} onClick={() => setViewMode("masonry")} title="Masonry">
+              <Icon name="grid" />
+            </button>
+            <button type="button" className={viewMode === "square" ? "active" : ""} onClick={() => setViewMode("square")} title="Quadrat">
+              <Icon name="ratio" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="hf-image-canvas">
+        {visibleJobs.length > 0 ? (
+          <div className={`hf-image-grid mode-${viewMode}`}>
+            {visibleJobs.map(job => {
+              const contentUrl = `/api/images/${encodeURIComponent(job.id)}/content`;
+              const done = job.provider.status === "completed";
+              return (
+                <article className="hf-image-tile" key={job.id}>
+                  {done ? (
+                    <img src={contentUrl} alt={job.prompt || "Generiertes Bild"} loading="lazy" />
+                  ) : (
+                    <div className="hf-image-tile-pending">
+                      <StatusPill status={job.provider.status} />
+                      <p>{job.prompt || "Bild wird erstellt …"}</p>
+                    </div>
+                  )}
+                  <div className="hf-tile-overlay-top">
+                    {done && (
+                      <a className="hf-tile-icon" href={contentUrl} download title="Bild laden">
+                        <Icon name="download" />
+                      </a>
+                    )}
+                    <button type="button" className="hf-tile-icon" onClick={() => onSelectDetails(job)} title="Details">
+                      <Icon name="info" />
+                    </button>
+                    <button type="button" className="hf-tile-icon danger" onClick={() => void deleteJob(job)} title="Löschen">
+                      <Icon name="trash" />
+                    </button>
+                  </div>
+                  {done && (
+                    <div className="hf-tile-overlay-bottom">
+                      <button
+                        type="button"
+                        className="hf-animate-pill"
+                        onClick={() => onAnimateImage(contentUrl, job.prompt)}
+                      >
+                        <Icon name="wand" />
+                        Animieren
+                      </button>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="hf-image-empty">
+            <div className="hf-empty-card">
+              <div className="hf-empty-icon">
+                <Icon name="image" />
+              </div>
+              <h2>{hasModels ? "Noch keine Bilder generiert" : "Bild-Studio ist vorbereitet"}</h2>
+              <p>
+                {hasModels
+                  ? "Beschreibe unten im Prompt-Dock dein Motiv – fertige Bilder kannst du mit einem Klick direkt als Startbild ins Video-Studio übernehmen."
+                  : "Die komplette Oberfläche, Job-Verwaltung (/api/images), Capability-Erkennung und der 1-Klick-Übergang „Bild → Video“ stehen bereit. Sobald Bildmodelle im Proxy aktiviert werden, erscheinen sie hier automatisch."}
+              </p>
+              {!hasModels && (
+                <div className="hf-upcoming-grid">
+                  {UPCOMING_IMAGE_MODELS.map(item => (
+                    <div className="hf-upcoming-card" key={item.name}>
+                      <span>{item.provider}</span>
+                      <strong>{item.name}</strong>
+                      <small>{item.spec}</small>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {!hasModels && (
+                <button type="button" className="hf-btn ghost" onClick={onSwitchToVideo}>
+                  <Icon name="video" />
+                  Zurück zum Video-Studio
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Higgsfield-style centered floating prompt dock */}
+      <div className="hf-floating-dock-anchor">
+        <div className={`hf-floating-dock ${!hasModels ? "standby" : ""}`}>
+          {error && <div className="hf-dock-error">{error}</div>}
+          {references.length > 0 && (
+            <div className="hf-dock-refs">
+              {references.map(ref => (
+                <div className="hf-dock-ref-chip" key={ref.id}>
+                  <img src={ref.url} alt={ref.filename || "Referenz"} />
+                  <span>{ref.filename || "Referenz"}</span>
+                  <button type="button" onClick={() => void removeReference(ref)} aria-label="Entfernen">
+                    <Icon name="close" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="hf-dock-main">
+            <div className="hf-dock-left">
+              <textarea
+                className="hf-dock-textarea"
+                rows={2}
+                value={prompt}
+                disabled={!hasModels}
+                onChange={event => setPrompt(event.target.value)}
+                placeholder={
+                  hasModels
+                    ? "Beschreibe das Bild, das du dir vorstellst …"
+                    : "Sobald ein Bildmodell (z. B. Muse Image 2 / Kling Image 4.0) im Proxy aktiv ist, kannst du hier direkt generieren …"
+                }
+              />
+              <div className="hf-dock-controls">
+                <input
+                  ref={fileInput}
+                  hidden
+                  multiple
+                  type="file"
+                  accept="image/png,image/jpeg,image/gif,image/webp"
+                  onChange={event => event.target.files && void uploadFiles(event.target.files)}
+                />
+                <button
+                  type="button"
+                  className="hf-dock-icon-pill"
+                  disabled={!hasModels || uploading}
+                  onClick={() => fileInput.current?.click()}
+                  title="Referenzbilder hinzufügen"
+                >
+                  <Icon name="plus" />
+                </button>
+                <ModelPicker
+                  models={models}
+                  selectedId={modelId}
+                  onSelect={selectModel}
+                  variant="pill"
+                  disabled={!hasModels}
+                />
+                <label className="hf-dock-pill select-pill" title="Seitenverhältnis">
+                  <Icon name="ratio" />
+                  <select
+                    value={ratio}
+                    disabled={!hasModels}
+                    onChange={event => setRatio(event.target.value)}
+                    aria-label="Seitenverhältnis"
+                  >
+                    {(ratioOptions.length ? ratioOptions : ["1:1", "3:4", "4:3", "16:9", "9:16"]).map(val => (
+                      <option key={val} value={val}>{val}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="hf-dock-pill select-pill" title="Auflösung">
+                  <Icon name="diamond" />
+                  <select
+                    value={resolution}
+                    disabled={!hasModels}
+                    onChange={event => setResolution(event.target.value)}
+                    aria-label="Auflösung"
+                  >
+                    {(resolutionOptions.length ? resolutionOptions : ["1K", "2K", "4K"]).map(val => (
+                      <option key={val} value={val}>{val}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="hf-dock-pill select-pill" title="Dateiformat">
+                  <select
+                    value={format}
+                    disabled={!hasModels}
+                    onChange={event => setFormat(event.target.value)}
+                    aria-label="Format"
+                  >
+                    {(formatOptions.length ? formatOptions : ["png", "jpg", "webp"]).map(val => (
+                      <option key={val} value={val}>{val.toUpperCase()}</option>
+                    ))}
+                  </select>
+                </label>
+                <div className="hf-dock-pill stepper-pill" title="Anzahl Bilder">
+                  <button
+                    type="button"
+                    disabled={!hasModels || batchSize <= 1}
+                    onClick={() => setBatchSize(v => Math.max(1, v - 1))}
+                  >
+                    −
+                  </button>
+                  <span>{batchSize}/{maxOutputs}</span>
+                  <button
+                    type="button"
+                    disabled={!hasModels || batchSize >= maxOutputs}
+                    onClick={() => setBatchSize(v => Math.min(maxOutputs, v + 1))}
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="hf-dock-generate"
+              disabled={!hasModels || creating || uploading}
+              onClick={requestGenerate}
+            >
+              <strong>{creating ? "LÄUFT …" : "GENERIEREN"}</strong>
+              <span>
+                <Icon name="spark" />
+                {hasModels ? providerLabel(caps) : "Bereit"}
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {confirming && (
+        <ConfirmModal
+          title="Bildgenerierung starten?"
+          capabilities={caps}
+          specs={[
+            selectedModel?.label || modelId,
+            ratio,
+            resolution,
+            format.toUpperCase(),
+            `${batchSize} ${batchSize === 1 ? "Bild" : "Bilder"}`,
+          ]}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => void generate()}
+        />
+      )}
+    </div>
+  );
+}

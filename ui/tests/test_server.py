@@ -650,3 +650,43 @@ async def test_ui_forwards_assets_effects_and_content_variants(ui_settings: UISe
     assert created.json()["status"] == "processing"
     assert fetched.json()["status"] == "ready"
     assert deleted.json()["deleted"] is True
+
+
+@pytest.mark.asyncio
+async def test_image_routes_stay_isolated_from_video_feed(ui_settings: UISettings):
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.method == "POST" and path.endswith("/videos"):
+            return httpx.Response(200, json={"id": "vid-1", "status": "queued"})
+        if request.method == "POST" and path.endswith("/images"):
+            return httpx.Response(200, json={"id": "img-1", "status": "completed"})
+        if request.method == "GET" and path.endswith("/images/img-1/content"):
+            return httpx.Response(200, content=b"\x89PNG-fake", headers={"content-type": "image/png"})
+        if request.method == "DELETE" and path.endswith("/images/img-1"):
+            return httpx.Response(200, json={"id": "img-1", "deleted": True})
+        return httpx.Response(404)
+
+    app = create_app(ui_settings, proxy_transport=httpx.MockTransport(handler), static_dir=Path("/does-not-exist"))
+    headers = {"X-UI-Request": "1"}
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio") as client,
+    ):
+        v = await client.post("/api/videos", headers=headers, json={"model": "happywan", "prompt": "a video"})
+        i = await client.post("/api/images", headers=headers, json={"model": "muse-image-2.0", "prompt": "a photo"})
+        assert v.status_code == 200
+        assert i.status_code == 200
+        assert i.json()["modality"] == "image"
+
+        videos = (await client.get("/api/videos")).json()["data"]
+        images = (await client.get("/api/images")).json()["data"]
+        assert [item["id"] for item in videos] == ["vid-1"]
+        assert [item["id"] for item in images] == ["img-1"]
+
+        png = await client.get("/api/images/img-1/content")
+        assert png.status_code == 200
+        assert png.content == b"\x89PNG-fake"
+
+        removed = await client.delete("/api/images/img-1", headers=headers)
+        assert removed.status_code == 200
+        assert (await client.get("/api/images")).json()["data"] == []

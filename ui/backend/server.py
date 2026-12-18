@@ -167,8 +167,10 @@ class JobStore:
     @staticmethod
     def _serialize(row: sqlite3.Row) -> dict[str, Any]:
         result = dict(row)
-        result["request"] = json.loads(result.pop("request_json"))
+        request = json.loads(result.pop("request_json"))
+        result["request"] = request
         result["provider"] = json.loads(result.pop("response_json"))
+        result["modality"] = str(request.get("ui_modality") or "video")
         return result
 
     def add(self, task: dict[str, Any], request_data: dict[str, Any]) -> dict[str, Any]:
@@ -230,12 +232,15 @@ class JobStore:
             ).fetchone()
         return self._serialize(row) if row else None
 
-    def list(self) -> list[dict[str, Any]]:
+    def list(self, modality: str | None = None) -> list[dict[str, Any]]:
         with self.lock:
             rows = self.connection.execute(
                 "SELECT * FROM jobs ORDER BY created_at DESC"
             ).fetchall()
-        return [self._serialize(row) for row in rows]
+        items = [self._serialize(row) for row in rows]
+        if modality is None:
+            return items
+        return [item for item in items if item.get("modality") == modality]
 
     def active_ids(self) -> list[str]:
         with self.lock:
@@ -527,6 +532,7 @@ def create_app(
                 "label": str(model.get("name") or model["id"]),
                 "capabilities": model.get("capabilities", {}),
                 "prompt_guide": _guide_id(model),
+                "virtual": bool(model.get("virtual", False)),
             }
             for model in models
             if isinstance(model, dict) and model.get("id")
@@ -605,7 +611,7 @@ def create_app(
 
     @app.get("/api/videos")
     async def list_videos() -> dict[str, Any]:
-        return {"object": "list", "data": store.list()}
+        return {"object": "list", "data": store.list("video")}
 
     @app.get("/api/videos/{task_id}")
     async def get_video(task_id: str) -> JSONResponse:
@@ -702,6 +708,68 @@ def create_app(
     @app.get("/api/videos/{task_id}/last-frame")
     async def last_frame(task_id: str):
         return await stream_proxy_file(task_id, "last_frame", task_id, ".png")
+
+    @app.get("/api/images")
+    async def list_images() -> dict[str, Any]:
+        return {"object": "list", "data": store.list("image")}
+
+    @app.post("/api/images")
+    async def create_image(request: Request) -> JSONResponse:
+        data = await request.json()
+        if not isinstance(data, dict):
+            raise HTTPException(status_code=400, detail="JSON object required")
+        upstream = {
+            key: value for key, value in data.items() if not key.startswith("ui_")
+        }
+        status, body = await proxy_json("POST", "/images", json=upstream, timeout=300)
+        if status < 400 and isinstance(body, dict) and body.get("id"):
+            stored_request = {**data, "ui_modality": "image"}
+            body = store.add(body, stored_request)
+        return JSONResponse(body, status_code=status)
+
+    @app.delete("/api/images/{task_id}")
+    async def delete_image(task_id: str) -> JSONResponse:
+        status, body = await proxy_json("DELETE", f"/images/{quote(task_id, safe='')}")
+        if status < 400 or status == 404:
+            store.delete(task_id)
+        return JSONResponse(body, status_code=status)
+
+    @app.get("/api/images/{task_id}/content")
+    async def image_content(task_id: str, request: Request):
+        params = {
+            key: value
+            for key, value in request.query_params.items()
+            if key in {"variant", "output", "format"}
+        }
+        url = f"/images/{quote(task_id, safe='')}/content"
+        req = proxy.build_request("GET", url, params=params or None)
+        response = await proxy.send(req, stream=True)
+        if response.is_error:
+            content = await response.aread()
+            await response.aclose()
+            try:
+                body = json.loads(content)
+            except ValueError:
+                body = {"error": "download_failed"}
+            return JSONResponse(body, status_code=response.status_code)
+
+        async def stream() -> AsyncIterator[bytes]:
+            try:
+                async for chunk in response.aiter_bytes():
+                    yield chunk
+            finally:
+                await response.aclose()
+
+        content_type = response.headers.get("content-type")
+        extension = (
+            mimetypes.guess_extension(content_type.split(";", 1)[0].strip())
+            if content_type
+            else None
+        )
+        headers = {
+            "Content-Disposition": f'inline; filename="image{extension or ".png"}"'
+        }
+        return StreamingResponse(stream(), media_type=content_type, headers=headers)
 
     resolved_static = static_dir or Path(__file__).resolve().parent / "static"
     if resolved_static.is_dir():

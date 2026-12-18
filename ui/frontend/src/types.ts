@@ -1,4 +1,6 @@
 export type MediaKind = "image" | "video" | "audio";
+export type OutputModality = "video" | "image";
+export type WorkspaceTab = "video" | "image" | "assets";
 
 export type Reference = {
   id: string;
@@ -70,6 +72,7 @@ export type ModelCapabilities = {
   provider?: string;
   backend?: string | null;
   family?: string;
+  launch_stage?: string | null;
   prompt?: { max_chars?: number | null; required?: boolean };
   outputs?: { max: number; types: string[] };
   parameters?: Record<string, ParameterSpec>;
@@ -82,8 +85,16 @@ export type ModelCapabilities = {
   deprecation?: { shutdown_at: string; replacement: string };
 };
 
+export type StudioModel = {
+  id: string;
+  label: string;
+  capabilities: ModelCapabilities;
+  prompt_guide?: string | null;
+  virtual?: boolean;
+};
+
 export type StudioConfig = {
-  models: { id: string; label: string; capabilities: ModelCapabilities; prompt_guide?: string | null }[];
+  models: StudioModel[];
   job_ttl_seconds: number;
 };
 
@@ -94,7 +105,14 @@ export type ProviderVideo = {
   progress?: number;
   last_frame_available?: boolean;
   error?: { message?: string; code?: string };
-  outputs?: { index: number; variants?: string[]; mime_type?: string }[];
+  outputs?: {
+    index: number;
+    variants?: string[];
+    mime_type?: string;
+    seconds?: number | string;
+    kling_video_id?: string;
+    draft_expires_at?: number;
+  }[];
 };
 
 export type JobReference = {
@@ -136,6 +154,7 @@ export type Job = {
   prompt: string;
   model: string;
   mode: string;
+  modality?: OutputModality;
   created_at: number;
   updated_at: number;
   terminal_at?: number;
