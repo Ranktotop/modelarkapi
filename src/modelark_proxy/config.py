@@ -48,6 +48,7 @@ class Settings(BaseSettings):
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
     vertex_project: str = ""
     google_application_credentials: str = ""
+    google_service_account_json: str = ""
     google_veo_backend: str = "vertex"
     google_veo_location: str = "us-central1"
     google_omni_backend: str = "vertex"
@@ -77,6 +78,10 @@ class Settings(BaseSettings):
     meta_download_host_suffixes: list[str] = Field(
         default_factory=lambda: [".meta.ai", ".fbcdn.net", ".fbsbx.com"]
     )
+    openai_api_key: str = ""
+    openai_base_url: str = "https://api.openai.com/v1"
+    vault_db: Path | None = None
+    vault_master_key: str = ""
     byteplus_access_key_id: str = ""
     byteplus_secret_access_key: str = ""
     byteplus_asset_group_id: str = ""
@@ -192,6 +197,14 @@ class Settings(BaseSettings):
     @property
     def meta_configured(self) -> bool:
         return bool(self.meta_api_key)
+
+    @property
+    def openai_configured(self) -> bool:
+        return bool(self.openai_api_key)
+
+    @property
+    def resolved_vault_db(self) -> Path:
+        return self.vault_db or (self.provider_job_db.parent / "vault.db")
 
     @property
     def model_management_configured(self) -> bool:

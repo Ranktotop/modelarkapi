@@ -723,3 +723,120 @@ async def test_pwa_manifest_and_service_worker_headers(
     assert sw.headers["service-worker-allowed"] == "/"
     assert "worker-src 'self'" in sw.headers["content-security-policy"]
     assert "manifest-src 'self'" in sw.headers["content-security-policy"]
+
+
+@pytest.mark.asyncio
+async def test_multi_user_job_isolation_and_vault_proxy(
+    ui_settings: UISettings, tmp_path: Path
+):
+    from modelark_proxy.app import create_app as create_proxy_app
+    from modelark_proxy.config import Settings as ProxySettings
+
+    def meta_handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"object": "list", "data": [{"id": "muse-video-2.0"}]})
+        if request.method == "POST" and request.url.path.endswith("/videos"):
+            return httpx.Response(
+                200,
+                json={"id": "meta-vid-admin", "object": "video", "status": "completed", "model": "muse-video-2.0"},
+            )
+        return httpx.Response(200, json={"object": "list", "data": []})
+
+    proxy_settings = ProxySettings(
+        proxy_api_key="p" * 36,
+        require_proxy_api_key=True,
+        vault_master_key="v" * 40,
+        meta_api_key="admin-env-meta-key",
+        provider_job_db=tmp_path / "proxy-jobs.db",
+        asset_job_db=tmp_path / "asset-jobs.db",
+        media_dir=tmp_path / "media",
+        output_dir=tmp_path / "outputs",
+    )
+    proxy_app = create_proxy_app(
+        proxy_settings,
+        meta_transport=httpx.MockTransport(meta_handler),
+        validate_startup_credentials=False,
+    )
+
+    ui_settings.proxy_url = "http://proxy/v1"
+    ui_settings.proxy_key = proxy_settings.proxy_api_key
+    ui_settings.username = "owner"
+    ui_settings.password = "owner-super-secret-password"
+    ui_settings.auth_disabled = False
+    ui_settings.session_secret = "s" * 40
+    ui_settings.cookie_secure = False
+    ui_settings.db_path = tmp_path / "multi-ui.db"
+
+    ui_app = create_app(
+        ui_settings,
+        proxy_transport=httpx.ASGITransport(app=proxy_app),
+        static_dir=Path("/does-not-exist"),
+    )
+    csrf = {"X-UI-Request": "1"}
+
+    async with (
+        proxy_app.router.lifespan_context(proxy_app),
+        ui_app.router.lifespan_context(ui_app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=ui_app), base_url="http://studio") as admin_client,
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=ui_app), base_url="http://studio") as guest_client,
+    ):
+        # Owner logs in & creates guest user (cost-isolated by default)
+        r = await admin_client.post(
+            "/api/login",
+            json={"username": "owner", "password": "owner-super-secret-password"},
+        )
+        assert r.status_code == 200
+        assert r.json()["user"]["role"] == "admin"
+
+        # Owner creates a video job
+        v = await admin_client.post(
+            "/api/videos",
+            headers=csrf,
+            json={"model": "muse-video-2.0", "prompt": "owner clip"},
+        )
+        assert v.status_code == 200
+        owner_vid_id = v.json()["id"]
+
+        # Owner creates guest account
+        g_create = await admin_client.post(
+            "/api/admin/users",
+            headers=csrf,
+            json={"username": "gast", "password": "gast-password-123"},
+        )
+        assert g_create.status_code == 200
+        assert g_create.json()["allow_env_fallback"] is False
+
+        # Guest logs in
+        g_login = await guest_client.post(
+            "/api/login",
+            json={"username": "gast", "password": "gast-password-123"},
+        )
+        assert g_login.status_code == 200
+        assert g_login.json()["user"]["role"] == "user"
+
+        # Guest sees ZERO models (owner's ENV key isolated) and ZERO jobs (owner's video isolated)
+        assert (await guest_client.get("/api/config")).json()["models"] == []
+        assert (await guest_client.get("/api/videos")).json()["data"] == []
+        assert (await guest_client.get(f"/api/videos/{owner_vid_id}/content")).status_code == 404
+        assert (await guest_client.get("/api/admin/users")).status_code == 403
+
+        # Guest saves their own Meta key via UI Settings -> immediately unlocks Meta model!
+        saved = await guest_client.put(
+            "/api/settings/providers/meta",
+            headers=csrf,
+            json={"fields": {"meta_api_key": "gast-own-meta-key"}},
+        )
+        assert saved.status_code == 200
+        assert any(
+            m["id"] == "muse-video-2.0"
+            for m in (await guest_client.get("/api/config")).json()["models"]
+        )
+
+        # Guest creates their own REST+MCP token
+        tok = await guest_client.post(
+            "/api/settings/tokens",
+            headers=csrf,
+            json={"name": "Mein MCP", "scopes": ["rest", "mcp"]},
+        )
+        assert tok.status_code == 200
+        assert tok.json()["token"].startswith("msk_")

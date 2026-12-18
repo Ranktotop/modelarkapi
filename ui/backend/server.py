@@ -160,10 +160,19 @@ class JobStore:
                     created_at INTEGER NOT NULL,
                     updated_at INTEGER NOT NULL,
                     terminal_at INTEGER,
-                    expires_at INTEGER
+                    expires_at INTEGER,
+                    owner_id TEXT NOT NULL DEFAULT ''
                 )
                 """
             )
+            cols = {
+                row["name"]
+                for row in self.connection.execute("PRAGMA table_info(jobs)").fetchall()
+            }
+            if "owner_id" not in cols:
+                self.connection.execute(
+                    "ALTER TABLE jobs ADD COLUMN owner_id TEXT NOT NULL DEFAULT ''"
+                )
 
     @staticmethod
     def _serialize(row: sqlite3.Row) -> dict[str, Any]:
@@ -174,7 +183,13 @@ class JobStore:
         result["modality"] = str(request.get("ui_modality") or "video")
         return result
 
-    def add(self, task: dict[str, Any], request_data: dict[str, Any]) -> dict[str, Any]:
+    def add(
+        self,
+        task: dict[str, Any],
+        request_data: dict[str, Any],
+        *,
+        owner_id: str = "",
+    ) -> dict[str, Any]:
         now = int(time.time())
         task_id = str(task["id"])
         with self.lock, self.connection:
@@ -182,8 +197,8 @@ class JobStore:
                 """
                 INSERT OR REPLACE INTO jobs
                     (id, status, prompt, model, mode, request_json, response_json,
-                     created_at, updated_at, terminal_at, expires_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)
+                     created_at, updated_at, terminal_at, expires_at, owner_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)
                 """,
                 (
                     task_id,
@@ -195,6 +210,7 @@ class JobStore:
                     json.dumps(task, separators=(",", ":")),
                     int(task.get("created_at") or now),
                     now,
+                    owner_id,
                 ),
             )
         return self.get(task_id) or {}
@@ -233,30 +249,60 @@ class JobStore:
             ).fetchone()
         return self._serialize(row) if row else None
 
-    def list(self, modality: str | None = None) -> list[dict[str, Any]]:
+    def list(
+        self,
+        modality: str | None = None,
+        *,
+        owner_id: str | None = None,
+        include_unowned: bool = False,
+    ) -> list[dict[str, Any]]:
         with self.lock:
             rows = self.connection.execute(
                 "SELECT * FROM jobs ORDER BY created_at DESC"
             ).fetchall()
         items = [self._serialize(row) for row in rows]
+        if owner_id:
+            items = [
+                item
+                for item in items
+                if item.get("owner_id") == owner_id
+                or (include_unowned and not item.get("owner_id"))
+            ]
         if modality is None:
             return items
         return [item for item in items if item.get("modality") == modality]
 
-    def active_ids(self) -> list[str]:
-        with self.lock:
-            rows = self.connection.execute(
-                "SELECT id FROM jobs WHERE terminal_at IS NULL"
-            ).fetchall()
-        return [str(row["id"]) for row in rows]
+    def can_access(
+        self, task_id: str, owner_id: str, *, include_unowned: bool = False
+    ) -> bool:
+        if not owner_id:
+            return True
+        job = self.get(task_id)
+        if job is None:
+            return True
+        job_owner = str(job.get("owner_id") or "")
+        return job_owner == owner_id or (include_unowned and not job_owner)
 
-    def expired_ids(self, now: int) -> list[str]:
+    def active_jobs(self) -> list[tuple[str, str]]:
         with self.lock:
             rows = self.connection.execute(
-                "SELECT id FROM jobs WHERE expires_at IS NOT NULL AND expires_at <= ?",
+                "SELECT id, owner_id FROM jobs WHERE terminal_at IS NULL"
+            ).fetchall()
+        return [(str(row["id"]), str(row["owner_id"] or "")) for row in rows]
+
+    def expired_jobs(self, now: int) -> list[tuple[str, str]]:
+        with self.lock:
+            rows = self.connection.execute(
+                "SELECT id, owner_id FROM jobs WHERE expires_at IS NOT NULL AND expires_at <= ?",
                 (now,),
             ).fetchall()
-        return [str(row["id"]) for row in rows]
+        return [(str(row["id"]), str(row["owner_id"] or "")) for row in rows]
+
+    def active_ids(self) -> list[str]:
+        return [task_id for task_id, _ in self.active_jobs()]
+
+    def expired_ids(self, now: int) -> list[str]:
+        return [task_id for task_id, _ in self.expired_jobs(now)]
 
     def delete(self, task_id: str) -> None:
         with self.lock, self.connection:
@@ -267,38 +313,84 @@ class JobStore:
             self.connection.close()
 
 
-def _session_token(settings: UISettings) -> str:
+def _session_token(
+    settings: UISettings,
+    *,
+    user_id: str = "",
+    username: str | None = None,
+    role: str = "admin",
+) -> str:
     expires = int(time.time()) + settings.session_ttl_seconds
-    nonce = secrets.token_urlsafe(12)
-    identity = hashlib.sha256(settings.username.encode()).hexdigest()[:16]
-    payload = f"{expires}.{nonce}.{identity}"
+    data = {
+        "uid": user_id,
+        "u": username or settings.username,
+        "r": role,
+        "exp": expires,
+        "n": secrets.token_urlsafe(8),
+    }
+    encoded_payload = (
+        base64.urlsafe_b64encode(
+            json.dumps(data, separators=(",", ":")).encode("utf-8")
+        )
+        .decode("ascii")
+        .rstrip("=")
+    )
+    payload = f"v2.{encoded_payload}"
     signature = hmac.new(
         settings.session_secret.encode(), payload.encode(), hashlib.sha256
     ).digest()
-    encoded = base64.urlsafe_b64encode(signature).decode().rstrip("=")
-    return f"{payload}.{encoded}"
+    encoded_sig = base64.urlsafe_b64encode(signature).decode("ascii").rstrip("=")
+    return f"{payload}.{encoded_sig}"
 
 
-def _valid_session(token: str | None, settings: UISettings) -> bool:
+def _parse_session(token: str | None, settings: UISettings) -> dict[str, Any] | None:
     if settings.auth_disabled:
-        return True
+        return {"id": "", "username": settings.username or "dev", "role": "admin"}
     if not token:
-        return False
+        return None
+    if token.startswith("v2."):
+        try:
+            _, encoded_payload, supplied = token.split(".", 2)
+            payload = f"v2.{encoded_payload}"
+            signature = hmac.new(
+                settings.session_secret.encode(), payload.encode(), hashlib.sha256
+            ).digest()
+            expected = base64.urlsafe_b64encode(signature).decode("ascii").rstrip("=")
+            if not hmac.compare_digest(supplied, expected):
+                return None
+            pad = "=" * (-len(encoded_payload) % 4)
+            data = json.loads(base64.urlsafe_b64decode(encoded_payload + pad).decode("utf-8"))
+            if int(data.get("exp", 0)) <= int(time.time()):
+                return None
+            return {
+                "id": str(data.get("uid") or ""),
+                "username": str(data.get("u") or ""),
+                "role": str(data.get("r") or "user"),
+            }
+        except Exception:
+            return None
+    # Legacy v1 cookie compatibility
     try:
         expires_text, nonce, identity, supplied = token.split(".", 3)
         if int(expires_text) <= int(time.time()):
-            return False
+            return None
         expected_identity = hashlib.sha256(settings.username.encode()).hexdigest()[:16]
         if not hmac.compare_digest(identity, expected_identity):
-            return False
+            return None
         payload = f"{expires_text}.{nonce}.{identity}"
         signature = hmac.new(
             settings.session_secret.encode(), payload.encode(), hashlib.sha256
         ).digest()
         expected = base64.urlsafe_b64encode(signature).decode().rstrip("=")
-        return hmac.compare_digest(supplied, expected)
+        if not hmac.compare_digest(supplied, expected):
+            return None
+        return {"id": "", "username": settings.username, "role": "admin"}
     except (TypeError, ValueError):
-        return False
+        return None
+
+
+def _valid_session(token: str | None, settings: UISettings) -> bool:
+    return _parse_session(token, settings) is not None
 
 
 def _guide_id(model: dict[str, Any]) -> str | None:
@@ -329,6 +421,34 @@ def create_app(
         transport=proxy_transport,
     )
 
+    bootstrapped_admin: dict[str, Any] = {}
+
+    async def ensure_admin_bootstrapped() -> dict[str, Any] | None:
+        if bootstrapped_admin.get("id"):
+            return bootstrapped_admin
+        if not settings.username or not settings.password:
+            return None
+        try:
+            st, body = await proxy_json(
+                "POST",
+                "/internal/vault/bootstrap-admin",
+                json={"username": settings.username, "password": settings.password},
+            )
+            if st < 400 and isinstance(body.get("user"), dict):
+                bootstrapped_admin.update(body["user"])
+                return bootstrapped_admin
+        except httpx.HTTPError:
+            pass
+        return None
+
+    def _user_headers(request: Request | None = None, owner_id: str = "") -> dict[str, str]:
+        uid = owner_id
+        if not uid and request is not None:
+            user = getattr(request.state, "user", None)
+            if isinstance(user, dict):
+                uid = str(user.get("id") or "")
+        return {"X-Studio-User-Id": uid} if uid else {}
+
     async def proxy_json(
         method: str, path: str, **kwargs: Any
     ) -> tuple[int, dict[str, Any]]:
@@ -339,30 +459,47 @@ def create_app(
             body = {"error": {"message": response.text or "Proxy returned no JSON"}}
         return response.status_code, body
 
+    async def proxy_user_json(
+        request: Request, method: str, path: str, **kwargs: Any
+    ) -> tuple[int, dict[str, Any]]:
+        hdrs = {**_user_headers(request), **(kwargs.pop("headers", None) or {})}
+        return await proxy_json(method, path, headers=hdrs or None, **kwargs)
+
     async def refresh_jobs() -> None:
         semaphore = asyncio.Semaphore(settings.poll_concurrency)
 
-        async def refresh_one(task_id: str) -> None:
+        async def refresh_one(task_id: str, owner_id: str) -> None:
             try:
                 async with semaphore:
                     status, body = await proxy_json(
-                        "GET", f"/videos/{quote(task_id, safe='')}"
+                        "GET",
+                        f"/videos/{quote(task_id, safe='')}",
+                        headers=_user_headers(owner_id=owner_id) or None,
                     )
                     if status < 400:
                         store.update(task_id, body, settings.job_ttl_seconds)
             except httpx.HTTPError:
                 pass
 
-        await asyncio.gather(*(refresh_one(task_id) for task_id in store.active_ids()))
+        await asyncio.gather(
+            *(refresh_one(task_id, owner_id) for task_id, owner_id in store.active_jobs())
+        )
 
     async def cleanup_jobs() -> None:
-        async def delete_one(task_id: str) -> None:
+        async def delete_one(task_id: str, owner_id: str) -> None:
             with suppress(httpx.HTTPError):
-                await proxy_json("DELETE", f"/videos/{quote(task_id, safe='')}")
+                await proxy_json(
+                    "DELETE",
+                    f"/videos/{quote(task_id, safe='')}",
+                    headers=_user_headers(owner_id=owner_id) or None,
+                )
             store.delete(task_id)
 
         await asyncio.gather(
-            *(delete_one(task_id) for task_id in store.expired_ids(int(time.time())))
+            *(
+                delete_one(task_id, owner_id)
+                for task_id, owner_id in store.expired_jobs(int(time.time()))
+            )
         )
 
     async def maintenance_loop() -> None:
@@ -380,6 +517,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        await ensure_admin_bootstrapped()
         await refresh_jobs()
         await cleanup_jobs()
         task = asyncio.create_task(maintenance_loop())
@@ -409,10 +547,19 @@ def create_app(
     async def authenticate(request: Request, call_next):
         path = request.url.path
         public_api = path in {"/api/login", "/api/session", "/health"}
+        parsed_user = _parse_session(
+            request.cookies.get(settings.session_cookie_name), settings
+        )
+        # Upgrade legacy v1 cookie or auth_disabled session to bootstrapped admin uid when available
+        if parsed_user is not None and not parsed_user.get("id") and bootstrapped_admin.get("id"):
+            parsed_user = {
+                "id": bootstrapped_admin["id"],
+                "username": bootstrapped_admin["username"],
+                "role": bootstrapped_admin["role"],
+            }
+        request.state.user = parsed_user
         if path.startswith("/api/") and not public_api:
-            if not _valid_session(
-                request.cookies.get(settings.session_cookie_name), settings
-            ):
+            if parsed_user is None:
                 return JSONResponse(
                     {"error": "authentication_required"}, status_code=401
                 )
@@ -456,12 +603,12 @@ def create_app(
         return {"status": "ok", "version": os.environ.get("APP_VERSION", "dev")}
 
     @app.get("/api/session")
-    async def session(request: Request) -> dict[str, bool]:
+    async def session(request: Request) -> dict[str, Any]:
+        user = getattr(request.state, "user", None)
         return {
-            "authenticated": _valid_session(
-                request.cookies.get(settings.session_cookie_name), settings
-            ),
+            "authenticated": user is not None,
             "required": not settings.auth_disabled,
+            "user": user,
         }
 
     @app.post("/api/login")
@@ -487,17 +634,51 @@ def create_app(
             return JSONResponse({"error": "invalid_credentials"}, status_code=401)
         username = str(data.get("username", "")) if isinstance(data, dict) else ""
         password = str(data.get("password", "")) if isinstance(data, dict) else ""
-        username_valid = hmac.compare_digest(username, settings.username)
-        password_valid = hmac.compare_digest(password, settings.password)
-        if not settings.auth_disabled and not (username_valid and password_valid):
+
+        authenticated_user: dict[str, Any] | None = None
+        if settings.auth_disabled:
+            authenticated_user = {"id": "", "username": username or "dev", "role": "admin"}
+        else:
+            await ensure_admin_bootstrapped()
+            vault_checked = False
+            try:
+                st, body = await proxy_json(
+                    "POST",
+                    "/internal/vault/authenticate",
+                    json={"username": username, "password": password},
+                )
+                if st == 200 and isinstance(body.get("user"), dict):
+                    authenticated_user = body["user"]
+                    vault_checked = True
+                elif st == 401:
+                    vault_checked = True
+            except httpx.HTTPError:
+                pass
+            if not vault_checked:
+                # Fallback when vault endpoint is absent (e.g. mocked proxy unit tests)
+                username_valid = hmac.compare_digest(username, settings.username)
+                password_valid = hmac.compare_digest(password, settings.password)
+                if username_valid and password_valid:
+                    authenticated_user = {
+                        "id": "",
+                        "username": settings.username,
+                        "role": "admin",
+                    }
+        if authenticated_user is None:
             login_limiter.failure(client)
             return JSONResponse({"error": "invalid_credentials"}, status_code=401)
+
         login_limiter.success(client)
-        response = JSONResponse({"authenticated": True})
+        response = JSONResponse({"authenticated": True, "user": authenticated_user})
         if not settings.auth_disabled:
             response.set_cookie(
                 settings.session_cookie_name,
-                _session_token(settings),
+                _session_token(
+                    settings,
+                    user_id=str(authenticated_user.get("id") or ""),
+                    username=str(authenticated_user.get("username") or settings.username),
+                    role=str(authenticated_user.get("role") or "user"),
+                ),
                 max_age=settings.session_ttl_seconds,
                 httponly=True,
                 secure=settings.cookie_secure,
@@ -518,9 +699,23 @@ def create_app(
         )
         return response
 
+    def _owner_context(request: Request) -> tuple[str, bool]:
+        user = getattr(request.state, "user", None)
+        if not isinstance(user, dict):
+            return "", True
+        uid = str(user.get("id") or "")
+        is_admin = user.get("role") == "admin"
+        return uid, is_admin
+
+    def _require_admin_user(request: Request) -> dict[str, Any]:
+        user = getattr(request.state, "user", None)
+        if not isinstance(user, dict) or user.get("role") != "admin":
+            raise HTTPException(status_code=403, detail="Admin rights required")
+        return user
+
     @app.get("/api/config")
-    async def config() -> dict[str, Any]:
-        status, model_response = await proxy_json("GET", "/models")
+    async def config(request: Request) -> dict[str, Any]:
+        status, model_response = await proxy_user_json(request, "GET", "/models")
         if status >= 400:
             error = model_response.get("error", model_response)
             message = error.get("message") if isinstance(error, dict) else error
@@ -559,8 +754,12 @@ def create_app(
         return JSONResponse(body, status_code=status)
 
     @app.get("/api/litellm-config")
-    async def litellm_config() -> JSONResponse:
-        response = await proxy.get("/litellm/config", params={"format": "yaml"})
+    async def litellm_config(request: Request) -> JSONResponse:
+        response = await proxy.get(
+            "/litellm/config",
+            params={"format": "yaml"},
+            headers=_user_headers(request) or None,
+        )
         if response.is_error:
             try:
                 body = response.json()
@@ -568,6 +767,101 @@ def create_app(
                 body = {"error": {"message": response.text or "LiteLLM export failed"}}
             return JSONResponse(body, status_code=response.status_code)
         return JSONResponse({"yaml": response.text})
+
+    # --- Per-User Settings, Encrypted Provider Keys, REST/MCP Tokens & Admin ---
+
+    @app.get("/api/settings/me")
+    async def settings_me(request: Request) -> JSONResponse:
+        status, body = await proxy_user_json(request, "GET", "/vault/me")
+        return JSONResponse(body, status_code=status)
+
+    @app.post("/api/settings/password")
+    async def settings_password(request: Request) -> JSONResponse:
+        status, body = await proxy_user_json(
+            request, "POST", "/vault/me/password", json=await request.json()
+        )
+        return JSONResponse(body, status_code=status)
+
+    @app.get("/api/settings/providers")
+    async def settings_list_providers(request: Request) -> JSONResponse:
+        status, body = await proxy_user_json(request, "GET", "/vault/providers")
+        return JSONResponse(body, status_code=status)
+
+    @app.put("/api/settings/providers/{provider}")
+    async def settings_set_provider(provider: str, request: Request) -> JSONResponse:
+        status, body = await proxy_user_json(
+            request,
+            "PUT",
+            f"/vault/providers/{quote(provider, safe='')}",
+            json=await request.json(),
+        )
+        return JSONResponse(body, status_code=status)
+
+    @app.delete("/api/settings/providers/{provider}")
+    async def settings_delete_provider(provider: str, request: Request) -> JSONResponse:
+        status, body = await proxy_user_json(
+            request, "DELETE", f"/vault/providers/{quote(provider, safe='')}"
+        )
+        return JSONResponse(body, status_code=status)
+
+    @app.post("/api/settings/providers/{provider}/test")
+    async def settings_test_provider(provider: str, request: Request) -> JSONResponse:
+        status, body = await proxy_user_json(
+            request, "POST", f"/vault/providers/{quote(provider, safe='')}/test"
+        )
+        return JSONResponse(body, status_code=status)
+
+    @app.get("/api/settings/tokens")
+    async def settings_list_tokens(request: Request) -> JSONResponse:
+        status, body = await proxy_user_json(request, "GET", "/vault/tokens")
+        return JSONResponse(body, status_code=status)
+
+    @app.post("/api/settings/tokens")
+    async def settings_create_token(request: Request) -> JSONResponse:
+        status, body = await proxy_user_json(
+            request, "POST", "/vault/tokens", json=await request.json()
+        )
+        return JSONResponse(body, status_code=status)
+
+    @app.delete("/api/settings/tokens/{token_id}")
+    async def settings_revoke_token(token_id: str, request: Request) -> JSONResponse:
+        status, body = await proxy_user_json(
+            request, "DELETE", f"/vault/tokens/{quote(token_id, safe='')}"
+        )
+        return JSONResponse(body, status_code=status)
+
+    @app.get("/api/admin/users")
+    async def admin_list_users(request: Request) -> JSONResponse:
+        _require_admin_user(request)
+        status, body = await proxy_user_json(request, "GET", "/vault/users")
+        return JSONResponse(body, status_code=status)
+
+    @app.post("/api/admin/users")
+    async def admin_create_user(request: Request) -> JSONResponse:
+        _require_admin_user(request)
+        status, body = await proxy_user_json(
+            request, "POST", "/vault/users", json=await request.json()
+        )
+        return JSONResponse(body, status_code=status)
+
+    @app.patch("/api/admin/users/{user_id}")
+    async def admin_update_user(user_id: str, request: Request) -> JSONResponse:
+        _require_admin_user(request)
+        status, body = await proxy_user_json(
+            request,
+            "PATCH",
+            f"/vault/users/{quote(user_id, safe='')}",
+            json=await request.json(),
+        )
+        return JSONResponse(body, status_code=status)
+
+    @app.delete("/api/admin/users/{user_id}")
+    async def admin_delete_user(user_id: str, request: Request) -> JSONResponse:
+        _require_admin_user(request)
+        status, body = await proxy_user_json(
+            request, "DELETE", f"/vault/users/{quote(user_id, safe='')}"
+        )
+        return JSONResponse(body, status_code=status)
 
     @app.post("/api/references")
     async def upload_references(request: Request) -> JSONResponse:
@@ -610,41 +904,64 @@ def create_app(
         upstream = {
             key: value for key, value in data.items() if not key.startswith("ui_")
         }
+        owner_id, _ = _owner_context(request)
         # Longer than the proxy's Omni create timeout, so a slow create is kept.
-        status, body = await proxy_json("POST", "/videos", json=upstream, timeout=660)
+        status, body = await proxy_user_json(
+            request, "POST", "/videos", json=upstream, timeout=660
+        )
         if status < 400:
-            body = store.add(body, data)
+            body = store.add(body, data, owner_id=owner_id)
         return JSONResponse(body, status_code=status)
 
     @app.get("/api/videos")
-    async def list_videos() -> dict[str, Any]:
-        return {"object": "list", "data": store.list("video")}
+    async def list_videos(request: Request) -> dict[str, Any]:
+        owner_id, is_admin = _owner_context(request)
+        return {
+            "object": "list",
+            "data": store.list("video", owner_id=owner_id or None, include_unowned=is_admin),
+        }
 
     @app.get("/api/videos/{task_id}")
-    async def get_video(task_id: str) -> JSONResponse:
-        status, body = await proxy_json("GET", f"/videos/{quote(task_id, safe='')}")
+    async def get_video(task_id: str, request: Request) -> JSONResponse:
+        owner_id, is_admin = _owner_context(request)
+        if not store.can_access(task_id, owner_id, include_unowned=is_admin):
+            raise HTTPException(status_code=404, detail="Job not found")
+        status, body = await proxy_user_json(
+            request, "GET", f"/videos/{quote(task_id, safe='')}"
+        )
         if status < 400:
             store.update(task_id, body, settings.job_ttl_seconds)
             body = store.get(task_id) or body
         return JSONResponse(body, status_code=status)
 
     @app.delete("/api/videos/{task_id}")
-    async def delete_video(task_id: str) -> JSONResponse:
-        status, body = await proxy_json("DELETE", f"/videos/{quote(task_id, safe='')}")
+    async def delete_video(task_id: str, request: Request) -> JSONResponse:
+        owner_id, is_admin = _owner_context(request)
+        if not store.can_access(task_id, owner_id, include_unowned=is_admin):
+            raise HTTPException(status_code=404, detail="Job not found")
+        status, body = await proxy_user_json(
+            request, "DELETE", f"/videos/{quote(task_id, safe='')}"
+        )
         if status < 400 or status == 404:
             store.delete(task_id)
         return JSONResponse(body, status_code=status)
 
     async def stream_proxy_file(
+        request: Request,
         task_id: str,
         suffix: str,
         stem: str,
         default_extension: str,
         params: dict[str, str] | None = None,
     ) -> StreamingResponse | JSONResponse:
+        owner_id, is_admin = _owner_context(request)
+        if not store.can_access(task_id, owner_id, include_unowned=is_admin):
+            raise HTTPException(status_code=404, detail="Job not found")
         url = f"/videos/{quote(task_id, safe='')}/{suffix}"
-        request = proxy.build_request("GET", url, params=params or None)
-        response = await proxy.send(request, stream=True)
+        proxy_req = proxy.build_request(
+            "GET", url, params=params or None, headers=_user_headers(request) or None
+        )
+        response = await proxy.send(proxy_req, stream=True)
         if response.is_error:
             content = await response.aread()
             await response.aclose()
@@ -684,41 +1001,51 @@ def create_app(
             for key, value in request.query_params.items()
             if key in {"variant", "output", "format"}
         }
-        return await stream_proxy_file(task_id, "content", "result", ".mp4", params)
+        return await stream_proxy_file(request, task_id, "content", "result", ".mp4", params)
 
     @app.get("/api/kling/effects")
-    async def kling_effects() -> JSONResponse:
-        status, body = await proxy_json("GET", "/providers/kling/effects")
+    async def kling_effects(request: Request) -> JSONResponse:
+        status, body = await proxy_user_json(request, "GET", "/providers/kling/effects")
         return JSONResponse(body, status_code=status)
 
     @app.get("/api/assets")
     async def list_assets(request: Request) -> JSONResponse:
         params = {"provider": "kling", **dict(request.query_params)}
-        status, body = await proxy_json("GET", "/assets", params=params)
+        status, body = await proxy_user_json(request, "GET", "/assets", params=params)
         return JSONResponse(body, status_code=status)
 
     @app.post("/api/assets")
     async def create_asset(request: Request) -> JSONResponse:
-        status, body = await proxy_json("POST", "/assets", json=await request.json())
+        status, body = await proxy_user_json(
+            request, "POST", "/assets", json=await request.json()
+        )
         return JSONResponse(body, status_code=status)
 
     @app.get("/api/assets/{asset_id}")
-    async def get_asset(asset_id: str) -> JSONResponse:
-        status, body = await proxy_json("GET", f"/assets/{quote(asset_id, safe='')}")
+    async def get_asset(asset_id: str, request: Request) -> JSONResponse:
+        status, body = await proxy_user_json(
+            request, "GET", f"/assets/{quote(asset_id, safe='')}"
+        )
         return JSONResponse(body, status_code=status)
 
     @app.delete("/api/assets/{asset_id}")
-    async def delete_asset(asset_id: str) -> JSONResponse:
-        status, body = await proxy_json("DELETE", f"/assets/{quote(asset_id, safe='')}")
+    async def delete_asset(asset_id: str, request: Request) -> JSONResponse:
+        status, body = await proxy_user_json(
+            request, "DELETE", f"/assets/{quote(asset_id, safe='')}"
+        )
         return JSONResponse(body, status_code=status)
 
     @app.get("/api/videos/{task_id}/last-frame")
-    async def last_frame(task_id: str):
-        return await stream_proxy_file(task_id, "last_frame", task_id, ".png")
+    async def last_frame(task_id: str, request: Request):
+        return await stream_proxy_file(request, task_id, "last_frame", task_id, ".png")
 
     @app.get("/api/images")
-    async def list_images() -> dict[str, Any]:
-        return {"object": "list", "data": store.list("image")}
+    async def list_images(request: Request) -> dict[str, Any]:
+        owner_id, is_admin = _owner_context(request)
+        return {
+            "object": "list",
+            "data": store.list("image", owner_id=owner_id or None, include_unowned=is_admin),
+        }
 
     @app.post("/api/images")
     async def create_image(request: Request) -> JSONResponse:
@@ -728,28 +1055,41 @@ def create_app(
         upstream = {
             key: value for key, value in data.items() if not key.startswith("ui_")
         }
-        status, body = await proxy_json("POST", "/images", json=upstream, timeout=300)
+        owner_id, _ = _owner_context(request)
+        status, body = await proxy_user_json(
+            request, "POST", "/images", json=upstream, timeout=300
+        )
         if status < 400 and isinstance(body, dict) and body.get("id"):
             stored_request = {**data, "ui_modality": "image"}
-            body = store.add(body, stored_request)
+            body = store.add(body, stored_request, owner_id=owner_id)
         return JSONResponse(body, status_code=status)
 
     @app.delete("/api/images/{task_id}")
-    async def delete_image(task_id: str) -> JSONResponse:
-        status, body = await proxy_json("DELETE", f"/images/{quote(task_id, safe='')}")
+    async def delete_image(task_id: str, request: Request) -> JSONResponse:
+        owner_id, is_admin = _owner_context(request)
+        if not store.can_access(task_id, owner_id, include_unowned=is_admin):
+            raise HTTPException(status_code=404, detail="Job not found")
+        status, body = await proxy_user_json(
+            request, "DELETE", f"/images/{quote(task_id, safe='')}"
+        )
         if status < 400 or status == 404:
             store.delete(task_id)
         return JSONResponse(body, status_code=status)
 
     @app.get("/api/images/{task_id}/content")
     async def image_content(task_id: str, request: Request):
+        owner_id, is_admin = _owner_context(request)
+        if not store.can_access(task_id, owner_id, include_unowned=is_admin):
+            raise HTTPException(status_code=404, detail="Job not found")
         params = {
             key: value
             for key, value in request.query_params.items()
             if key in {"variant", "output", "format"}
         }
         url = f"/images/{quote(task_id, safe='')}/content"
-        req = proxy.build_request("GET", url, params=params or None)
+        req = proxy.build_request(
+            "GET", url, params=params or None, headers=_user_headers(request) or None
+        )
         response = await proxy.send(req, stream=True)
         if response.is_error:
             content = await response.aread()

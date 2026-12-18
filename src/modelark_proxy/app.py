@@ -9,7 +9,9 @@ import re
 import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager, suppress
+from contextvars import ContextVar
 from copy import deepcopy
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -21,6 +23,7 @@ from fastapi.responses import (
     FileResponse,
     JSONResponse,
     PlainTextResponse,
+    Response,
     StreamingResponse,
 )
 from fastapi.routing import APIRoute
@@ -39,6 +42,7 @@ from .credentials import (
     kling_check,
     meta_check,
     modelark_check,
+    openai_check,
 )
 from .downloads import host_is_public, system_resolver
 from .errors import ApiError, openai_error
@@ -50,6 +54,7 @@ from .ids import (
     encode_video_id,
 )
 from .litellm_export import export_model_list
+from .mcp_server import MCPHandler
 from .media import REFERENCE_SIZE_LIMITS, MediaStore, UploadTooLarge, upload_chunks
 from .outputs import OutputStore
 from .model_prices import ModelPrices
@@ -75,6 +80,7 @@ from .references import ReferenceResolver
 from .schemas import MediaReference, MediaReferenceList, VideoList, VideoObject
 from .translation import TranslationError, byteplus_to_openai
 from .unified import CHARACTER_PREFIX
+from .vault import TOKEN_PREFIX, VaultError, VaultStore
 
 # Model that LiteLLM uses to route character lookups back to this proxy.
 CHARACTER_MODEL = "kling-3.0-omni"
@@ -290,6 +296,14 @@ OPENAPI_TAGS = [
         "name": "Meta native",
         "description": "Meta Model API (Muse Video 2) passthrough.",
     },
+    {
+        "name": "Vault",
+        "description": "Encrypted per-user provider keys, personal REST/MCP tokens, and users.",
+    },
+    {
+        "name": "MCP",
+        "description": "Streamable HTTP Model Context Protocol server.",
+    },
     {"name": "System", "description": "Health check."},
 ]
 _TAG_PREFIXES = (
@@ -306,6 +320,9 @@ _TAG_PREFIXES = (
     ("/v1/providers/kling", "Kling native"),
     ("/v1/providers/alibaba", "Alibaba native"),
     ("/v1/providers/meta", "Meta native"),
+    ("/v1/vault", "Vault"),
+    ("/v1/internal/vault", "Vault"),
+    ("/mcp", "MCP"),
 )
 
 
@@ -508,6 +525,7 @@ def create_app(
             max_keepalive_connections=settings.max_keepalive_connections,
         ),
     )
+    openai_http = httpx.AsyncClient(timeout=check_timeout)
     if settings.meta_configured:
         enabled_providers.append(
             MetaProvider(
@@ -520,6 +538,191 @@ def create_app(
             )
         )
     providers = ProviderRegistry(enabled_providers)
+    vault = VaultStore(settings)
+
+    @dataclass
+    class _Runtime:
+        settings: Settings
+        providers: ProviderRegistry
+        ark: ModelArkClient
+        assets: AssetClient
+        user_id: str | None = None
+        user_overridden: frozenset[str] = frozenset()
+        owned_clients: tuple[Any, ...] = ()
+
+        def is_enabled(self, name: str) -> bool:
+            if name not in self.providers.providers:
+                return False
+            if self.user_id is None:
+                return credentials.enabled(name)
+            return True
+
+        def require(self, name: str) -> None:
+            if name not in self.providers.providers:
+                raise ProviderUnavailable(f"The '{name}' provider is not configured")
+            if self.user_id is None or name not in self.user_overridden:
+                if credentials.enabled(name):
+                    credentials.require(name)
+
+    default_runtime = _Runtime(
+        settings=settings,
+        providers=providers,
+        ark=ark,
+        assets=assets,
+    )
+    current_runtime: ContextVar[_Runtime] = ContextVar(
+        "modelark_current_runtime", default=default_runtime
+    )
+    user_runtimes: dict[str, _Runtime] = {}
+
+    def _build_user_runtime(user_id: str) -> _Runtime:
+        effective = vault.build_effective_settings(user_id)
+        stored_names = frozenset(
+            p["id"]
+            for p in vault.list_user_providers(user_id)
+            if p["user_configured"]
+        )
+        owned: list[Any] = []
+        user_ark = ark
+        user_assets = assets
+        user_enabled: list[VideoProvider] = []
+
+        if effective.modelark_configured:
+            if "modelark" in stored_names:
+                user_ark = ModelArkClient(effective, ark_transport)
+                user_assets = AssetClient(effective, asset_transport)
+                owned.extend([user_ark, user_assets])
+            user_enabled.append(
+                SeedanceProvider(
+                    effective,
+                    user_ark,
+                    asset_jobs,
+                    media,
+                    download_transport,
+                    references,
+                )
+            )
+
+        if effective.google_configured:
+            u_vertex_source: TokenSource | None = None
+            if effective.google_service_account_json:
+                try:
+                    info = json.loads(effective.google_service_account_json)
+                    u_vertex_source = VertexTokenSource(None, service_account_info=info)
+                except ValueError:
+                    u_vertex_source = None
+            elif effective.vertex_project:
+                u_vertex_source = vertex_token_source or VertexTokenSource(
+                    Path(effective.google_application_credentials)
+                    if effective.google_application_credentials
+                    else None
+                )
+            u_veo: GoogleBackend | None = None
+            if effective.google_veo_backend == "vertex" and effective.vertex_project and u_vertex_source:
+                u_veo = VertexBackend(
+                    effective, google_api, u_vertex_source, effective.google_veo_location
+                )
+            elif effective.google_veo_backend == "gemini" and effective.gemini_api_key:
+                u_veo = GeminiBackend(effective, google_api)
+            elif effective.gemini_api_key:
+                u_veo = GeminiBackend(effective, google_api)
+
+            u_omni: GoogleBackend | None = None
+            u_omni_preview: GoogleBackend | None = None
+            if effective.google_omni_backend == "both":
+                if effective.gemini_api_key:
+                    u_omni = GeminiBackend(effective, google_api)
+                if effective.vertex_project and u_vertex_source:
+                    v_be = VertexBackend(
+                        effective, google_api, u_vertex_source, effective.google_omni_location
+                    )
+                    if u_omni is None:
+                        u_omni = v_be
+                    else:
+                        u_omni_preview = v_be
+            elif effective.google_omni_backend == "vertex" and effective.vertex_project and u_vertex_source:
+                u_omni = VertexBackend(
+                    effective, google_api, u_vertex_source, effective.google_omni_location
+                )
+            elif effective.gemini_api_key:
+                u_omni = GeminiBackend(effective, google_api)
+
+            user_enabled.append(
+                GoogleProvider(
+                    effective,
+                    u_veo,
+                    u_omni,
+                    provider_jobs,
+                    outputs,
+                    references,
+                    download_transport or google_transport,
+                    omni_preview_backend=u_omni_preview,
+                )
+            )
+
+        if effective.kling_configured:
+            u_kling = KlingProvider(
+                effective,
+                KlingClient(effective, kling_api),
+                provider_jobs,
+                outputs,
+                references,
+                download_transport or kling_transport,
+            )
+            u_kling.runner = job_runner
+            user_enabled.append(u_kling)
+
+        if effective.alibaba_configured:
+            user_enabled.append(
+                AlibabaProvider(
+                    effective,
+                    AlibabaClient(effective, alibaba_api),
+                    provider_jobs,
+                    outputs,
+                    references,
+                    download_transport or alibaba_transport,
+                )
+            )
+
+        if effective.meta_configured:
+            user_enabled.append(
+                MetaProvider(
+                    effective,
+                    MetaClient(effective, meta_api),
+                    provider_jobs,
+                    outputs,
+                    references,
+                    download_transport or meta_transport,
+                )
+            )
+
+        return _Runtime(
+            settings=effective,
+            providers=ProviderRegistry(user_enabled),
+            ark=user_ark,
+            assets=user_assets,
+            user_id=user_id,
+            user_overridden=stored_names,
+            owned_clients=tuple(owned),
+        )
+
+    def _get_user_runtime(user_id: str) -> _Runtime:
+        cached = user_runtimes.get(user_id)
+        if cached is None:
+            cached = _build_user_runtime(user_id)
+            user_runtimes[user_id] = cached
+        return cached
+
+    async def _evict_user_runtime(user_id: str) -> None:
+        old = user_runtimes.pop(user_id, None)
+        if old is not None:
+            for client in old.owned_clients:
+                with suppress(Exception):
+                    await client.close()
+
+    def active_runtime() -> _Runtime:
+        return current_runtime.get()
+
     webhooks = WebhookDispatcher(
         settings.provider_job_db,
         settings.webhook_secret,
@@ -530,8 +733,9 @@ def create_app(
     )
 
     def video_provider(video_id: str) -> VideoProvider:
-        provider = providers.for_video(video_id)
-        credentials.require(provider.name)
+        rt = active_runtime()
+        provider = rt.providers.for_video(video_id)
+        rt.require(provider.name)
         return provider
 
     @asynccontextmanager
@@ -616,6 +820,9 @@ def create_app(
                 credential_task.cancel()
                 with suppress(asyncio.CancelledError):
                     await credential_task
+            for uid in list(user_runtimes):
+                await _evict_user_runtime(uid)
+            vault.close()
             await job_runner.close()
             provider_jobs.close()
             await asset_jobs.close()
@@ -629,6 +836,7 @@ def create_app(
             await alibaba_http.aclose()
             await meta_api.aclose()
             await meta_http.aclose()
+            await openai_http.aclose()
 
     app = FastAPI(
         title="AI Video Studio API",
@@ -648,22 +856,71 @@ def create_app(
     app.state.outputs = outputs
     app.state.job_runner = job_runner
     app.state.webhooks = webhooks
+    app.state.vault = vault
 
     @app.middleware("http")
     async def authenticate(request: Request, call_next):
-        # Prompt guides are public so LiteLLM clients can follow
-        # `model_info.prompt_guide_url` without the proxy key.
-        if settings.proxy_api_key and not request.url.path.startswith(
+        request.state.auth_kind = "public"
+        request.state.vault_user = None
+        request.state.vault_token = None
+        path = request.url.path
+        is_public = path.startswith(
             ("/health", "/media/reference/", "/v1/prompt-guides", "/prompt-guides")
-        ):
-            authorization = request.headers.get("authorization", "")
-            expected = f"Bearer {settings.proxy_api_key}"
-            if not hmac.compare_digest(authorization, expected):
-                response = openai_error("Invalid API key", 401, "invalid_api_key")
-                response.headers["WWW-Authenticate"] = "Bearer"
-                return response
+        )
+        authorization = request.headers.get("authorization", "")
+        bearer = (
+            authorization[7:].strip()
+            if authorization.lower().startswith("bearer ")
+            else ""
+        )
+
+        if not is_public:
+            if bearer.startswith(TOKEN_PREFIX):
+                required_scope = "mcp" if path.startswith("/mcp") else "rest"
+                verified = vault.verify_token(bearer, required_scope=required_scope)
+                if verified is None:
+                    # Distinguish insufficient scope from invalid/revoked token.
+                    if vault.verify_token(bearer, required_scope=None) is not None:
+                        return openai_error(
+                            f"This API key does not include the '{required_scope}' scope",
+                            403,
+                            "insufficient_scope",
+                        )
+                    response = openai_error("Invalid API key", 401, "invalid_api_key")
+                    response.headers["WWW-Authenticate"] = "Bearer"
+                    return response
+                user, token_meta = verified
+                request.state.auth_kind = "user_token"
+                request.state.vault_user = user
+                request.state.vault_token = token_meta
+            elif settings.proxy_api_key:
+                expected = f"Bearer {settings.proxy_api_key}"
+                if not hmac.compare_digest(authorization, expected):
+                    response = openai_error("Invalid API key", 401, "invalid_api_key")
+                    response.headers["WWW-Authenticate"] = "Bearer"
+                    return response
+                request.state.auth_kind = "proxy_key"
+            else:
+                request.state.auth_kind = "dev"
+
+            if request.state.auth_kind in {"proxy_key", "dev"}:
+                studio_uid = request.headers.get("x-studio-user-id", "").strip()
+                if studio_uid:
+                    user = vault.get_user(studio_uid)
+                    if user is None or not user["active"]:
+                        return openai_error(
+                            "Studio user not found or inactive", 401, "invalid_user"
+                        )
+                    request.state.vault_user = user
+
+        rt_token = None
         try:
+            if request.state.vault_user is not None:
+                rt = _get_user_runtime(request.state.vault_user["id"])
+                rt_token = current_runtime.set(rt)
             return await call_next(request)
+        except VaultError as exc:
+            return openai_error(str(exc), exc.status, exc.code)
         except ModelArkError as exc:
             return openai_error(str(exc), exc.status_code, modelark_error_code(exc))
         except AssetAPIError as exc:
@@ -699,6 +956,9 @@ def create_app(
             return openai_error(
                 f"The provider could not be reached: {exc}", 502, "upstream_unavailable"
             )
+        finally:
+            if rt_token is not None:
+                current_runtime.reset(rt_token)
 
     @app.get("/health")
     async def health() -> dict[str, Any]:
@@ -711,7 +971,38 @@ def create_app(
 
     async def modelark_models() -> list[dict[str, Any]]:
         nonlocal model_cache, model_cache_expires_at
-        if not settings.model_management_configured:
+        rt = active_runtime()
+        if rt.user_id is not None and "modelark" in rt.user_overridden:
+            if not rt.settings.model_management_configured:
+                # Users who only configure ARK_API_KEY still get standard Seedance models.
+                return [
+                    {
+                        "id": "dreamina-seedance-2-5-260628",
+                        "object": "model",
+                        "owned_by": "modelark",
+                        "name": "Seedance 2.5",
+                        "capabilities": seedance.capabilities_for("dreamina-seedance-2-5"),
+                    },
+                    {
+                        "id": "dreamina-seedance-2-0-fast-260128",
+                        "object": "model",
+                        "owned_by": "modelark",
+                        "name": "Seedance 2.0 Fast",
+                        "capabilities": seedance.capabilities_for("dreamina-seedance-2-0-fast"),
+                    },
+                ]
+            discovered = await rt.assets.list_available_seedance_models()
+            return [
+                {
+                    "id": model["id"],
+                    "object": "model",
+                    "owned_by": "modelark",
+                    "name": model["label"],
+                    "capabilities": model["capabilities"],
+                }
+                for model in discovered
+            ]
+        if not rt.settings.model_management_configured:
             raise HTTPException(
                 status_code=503,
                 detail="Model discovery requires BytePlus access-key credentials",
@@ -736,22 +1027,23 @@ def create_app(
 
     async def collect_models() -> list[dict[str, Any]]:
         """Models of every usable provider; fails only if none can answer."""
+        rt = active_runtime()
         sources = [
             (name, loader)
             for name, loader in (
                 ("modelark", modelark_models),
-                ("google", lambda: providers.providers["google"].list_models()),
-                ("kling", lambda: providers.providers["kling"].list_models()),
-                ("alibaba", lambda: providers.providers["alibaba"].list_models()),
-                ("meta", lambda: providers.providers["meta"].list_models()),
+                ("google", lambda: rt.providers.providers["google"].list_models()),
+                ("kling", lambda: rt.providers.providers["kling"].list_models()),
+                ("alibaba", lambda: rt.providers.providers["alibaba"].list_models()),
+                ("meta", lambda: rt.providers.providers["meta"].list_models()),
             )
-            if credentials.enabled(name) and name in providers.providers
+            if rt.is_enabled(name) and name in rt.providers.providers
         ]
         models: list[dict[str, Any]] = []
         failures: list[Exception] = []
         for name, loader in sources:
             try:
-                credentials.require(name)
+                rt.require(name)
                 models.extend(await loader())
             except (ProviderCredentialsError, ApiError, HTTPException) as exc:
                 logger.warning("Model discovery for %s failed: %s", name, exc)
@@ -1030,14 +1322,15 @@ def create_app(
             host = urlparse(str(webhook_url)).hostname or ""
             if not await host_is_public(host, webhook_resolver):
                 raise TranslationError("webhook_url must resolve to a public address")
-        provider = providers.for_model(model)
+        rt = active_runtime()
+        provider = rt.providers.for_model(model)
         if provider.name != "modelark" and _requests_real_human(data):
             raise ContractError(
                 "real_human is available for Seedance models only",
                 code="unsupported_parameter",
                 param="real_human",
             )
-        credentials.require(provider.name)
+        rt.require(provider.name)
         video = await provider.create_video(data, upload)
         if webhook_url is not None:
             webhooks.watch(video.id, str(webhook_url), video.status)
@@ -1056,21 +1349,23 @@ def create_app(
 
     async def list_videos(request: Request) -> VideoList:
         query = request.query_params
+        rt = active_runtime()
         if any(
             key in {"page_num", "page_size"} or key.startswith("filter.")
             for key in query
         ):
             # Previous Seedance clients: ModelArk's own paging, unchanged.
-            if not credentials.enabled(DEFAULT_PROVIDER):
+            if not rt.is_enabled(DEFAULT_PROVIDER):
                 return VideoList(data=[])
-            credentials.require(DEFAULT_PROVIDER)
-            videos = await providers.providers[DEFAULT_PROVIDER].list_videos(request)
+            rt.require(DEFAULT_PROVIDER)
+            videos = await rt.providers.providers[DEFAULT_PROVIDER].list_videos(request)
             videos.data = [with_public_id(video) for video in videos.data]
             return videos
         return await combined_list(query)
 
     async def combined_list(query: Any) -> VideoList:
         """SPEC 11.5: ModelArk tasks plus the local job register, newest first."""
+        rt = active_runtime()
         try:
             limit = int(query.get("limit", 20))
         except ValueError as exc:
@@ -1087,11 +1382,11 @@ def create_app(
 
         videos: list[VideoObject] = []
         warnings: list[dict[str, Any]] = []
-        for name, provider in providers.providers.items():
-            if wanted not in (None, name) or not credentials.enabled(name):
+        for name, provider in rt.providers.providers.items():
+            if wanted not in (None, name) or not rt.is_enabled(name):
                 continue
             try:
-                credentials.require(name)
+                rt.require(name)
                 if name == DEFAULT_PROVIDER:
                     params = [("page_size", "100")]
                     if model:
@@ -1246,10 +1541,7 @@ def create_app(
 
     @app.post("/v1/providers/google/veo/{model}:predictLongRunning")
     async def native_veo_create(model: str, request: Request) -> dict[str, Any]:
-        credentials.require("google")
-        google = providers.providers.get("google")
-        if google is None:
-            raise ProviderUnavailable("The 'google' provider is not configured")
+        google = google_provider()
         body = await request.json()
         if not isinstance(body, dict):
             raise TranslationError("Request body must be a JSON object")
@@ -1267,8 +1559,9 @@ def create_app(
         return await video_provider(video_id).native_operation(video_id)
 
     def google_provider() -> Any:
-        credentials.require("google")
-        google = providers.providers.get("google")
+        rt = active_runtime()
+        rt.require("google")
+        google = rt.providers.providers.get("google")
         if google is None:
             raise ProviderUnavailable("The 'google' provider is not configured")
         return google
@@ -1298,8 +1591,9 @@ def create_app(
         return await delete_video(video_id)
 
     def modelark_provider() -> Any:
-        credentials.require(DEFAULT_PROVIDER)
-        provider = providers.providers.get(DEFAULT_PROVIDER)
+        rt = active_runtime()
+        rt.require(DEFAULT_PROVIDER)
+        provider = rt.providers.providers.get(DEFAULT_PROVIDER)
         if provider is None:
             raise ProviderUnavailable("The 'modelark' provider is not configured")
         return provider
@@ -1331,8 +1625,9 @@ def create_app(
         return await modelark_provider().native_delete(decode_video_id(task_id))
 
     def kling_provider() -> Any:
-        credentials.require("kling")
-        kling = providers.providers.get("kling")
+        rt = active_runtime()
+        rt.require("kling")
+        kling = rt.providers.providers.get("kling")
         if kling is None:
             raise ProviderUnavailable("The 'kling' provider is not configured")
         return kling
@@ -1362,8 +1657,9 @@ def create_app(
         return raw
 
     def alibaba_provider() -> Any:
-        credentials.require("alibaba")
-        alibaba = providers.providers.get("alibaba")
+        rt = active_runtime()
+        rt.require("alibaba")
+        alibaba = rt.providers.providers.get("alibaba")
         if alibaba is None:
             raise ProviderUnavailable("The 'alibaba' provider is not configured")
         return alibaba
@@ -1388,8 +1684,9 @@ def create_app(
         return raw
 
     def meta_provider() -> Any:
-        credentials.require("meta")
-        meta = providers.providers.get("meta")
+        rt = active_runtime()
+        rt.require("meta")
+        meta = rt.providers.providers.get("meta")
         if meta is None:
             raise ProviderUnavailable("The 'meta' provider is not configured")
         return meta
@@ -1498,6 +1795,257 @@ def create_app(
     @app.delete("/v1/assets/{asset_id}")
     async def delete_asset(asset_id: str) -> dict[str, Any]:
         return await asset_provider("kling").delete(asset_id)
+
+    # --- Encrypted Per-User Key Vault, Multi-User & REST/MCP Tokens ---------
+
+    def _require_internal(request: Request) -> None:
+        if getattr(request.state, "auth_kind", "") not in {"proxy_key", "dev"}:
+            raise VaultError("Internal endpoint requires server authorization", 403, "forbidden")
+
+    def _require_vault_user(request: Request) -> dict[str, Any]:
+        user = getattr(request.state, "vault_user", None)
+        if not isinstance(user, dict):
+            raise VaultError("Benutzerkontext erforderlich", 401, "authentication_required")
+        return user
+
+    def _require_admin(request: Request) -> dict[str, Any]:
+        user = getattr(request.state, "vault_user", None)
+        if isinstance(user, dict):
+            if user.get("role") != "admin":
+                raise VaultError("Admin-Rechte erforderlich", 403, "forbidden")
+            return user
+        if getattr(request.state, "auth_kind", "") in {"proxy_key", "dev"}:
+            return {"id": "", "username": "system", "role": "admin"}
+        raise VaultError("Admin-Rechte erforderlich", 403, "forbidden")
+
+    @app.post("/v1/internal/vault/bootstrap-admin", include_in_schema=False)
+    async def vault_bootstrap_admin(request: Request) -> dict[str, Any]:
+        _require_internal(request)
+        body = await json_body(request)
+        user = vault.bootstrap_admin(
+            str(body.get("username") or ""), str(body.get("password") or "")
+        )
+        return {"user": user}
+
+    @app.post("/v1/internal/vault/authenticate", include_in_schema=False)
+    async def vault_authenticate(request: Request) -> JSONResponse:
+        _require_internal(request)
+        body = await json_body(request)
+        user = vault.authenticate(
+            str(body.get("username") or ""), str(body.get("password") or "")
+        )
+        if user is None:
+            return JSONResponse({"authenticated": False}, status_code=401)
+        return JSONResponse({"authenticated": True, "user": user})
+
+    @app.get("/v1/vault/me")
+    async def vault_me(request: Request) -> dict[str, Any]:
+        user = _require_vault_user(request)
+        return {
+            "user": user,
+            "vault_key_source": vault.key_source,
+            "public_base_url": settings.public_base_url or "",
+        }
+
+    @app.post("/v1/vault/me/password")
+    async def vault_change_password(request: Request) -> dict[str, Any]:
+        user = _require_vault_user(request)
+        body = await json_body(request)
+        vault.change_own_password(
+            user["id"],
+            str(body.get("current_password") or ""),
+            str(body.get("new_password") or ""),
+        )
+        return {"updated": True}
+
+    @app.get("/v1/vault/providers")
+    async def vault_list_providers(request: Request) -> dict[str, Any]:
+        user = _require_vault_user(request)
+        return {"object": "list", "data": vault.list_user_providers(user["id"])}
+
+    @app.put("/v1/vault/providers/{provider}")
+    async def vault_set_provider(provider: str, request: Request) -> dict[str, Any]:
+        user = _require_vault_user(request)
+        body = await json_body(request)
+        fields = body.get("fields") if isinstance(body.get("fields"), dict) else body
+        updated = vault.set_provider_credentials(user["id"], provider, fields)
+        await _evict_user_runtime(user["id"])
+        return updated
+
+    @app.delete("/v1/vault/providers/{provider}")
+    async def vault_delete_provider(provider: str, request: Request) -> dict[str, Any]:
+        user = _require_vault_user(request)
+        vault.delete_provider_credentials(user["id"], provider)
+        await _evict_user_runtime(user["id"])
+        return {"deleted": True, "provider": provider}
+
+    @app.post("/v1/vault/providers/{provider}/test")
+    async def vault_test_provider(provider: str, request: Request) -> dict[str, Any]:
+        user = _require_vault_user(request)
+        effective = vault.build_effective_settings(user["id"])
+        results: list[tuple[str, str | None, bool]] = []
+        temp_clients: list[Any] = []
+        try:
+            if provider == "modelark":
+                if not effective.modelark_configured:
+                    return {"provider": provider, "status": "disabled", "message": "Kein Key hinterlegt"}
+                t_ark = ModelArkClient(effective, ark_transport)
+                t_assets = AssetClient(effective, asset_transport)
+                temp_clients.extend([t_ark, t_assets])
+                if effective.model_management_configured:
+                    results = await modelark_check(effective, t_ark, t_assets)()
+                else:
+                    # Only check ARK_API_KEY when optional BytePlus IAM keys are omitted.
+                    try:
+                        async with asyncio.timeout(effective.credential_validation_timeout_seconds):
+                            await t_ark.validate_api_key()
+                        results = [("ark_api_key", None, False)]
+                    except ModelArkError as exc:
+                        results = [("ark_api_key", f"ARK_API_KEY abgelehnt (HTTP {exc.status_code})", False)]
+                    except (TimeoutError, httpx.HTTPError):
+                        results = [("ark_api_key", "ModelArk nicht erreichbar", True)]
+            elif provider == "google":
+                if not effective.google_configured:
+                    return {"provider": provider, "status": "disabled", "message": "Kein Key hinterlegt"}
+                t_vertex: TokenSource | None = None
+                if effective.google_service_account_json:
+                    t_vertex = VertexTokenSource(
+                        None, service_account_info=json.loads(effective.google_service_account_json)
+                    )
+                elif effective.vertex_project:
+                    t_vertex = vertex_token_source or VertexTokenSource(
+                        Path(effective.google_application_credentials)
+                        if effective.google_application_credentials
+                        else None
+                    )
+                results = await google_check(effective, google_http, t_vertex)()
+            elif provider == "kling":
+                if not effective.kling_configured:
+                    return {"provider": provider, "status": "disabled", "message": "Kein Key hinterlegt"}
+                results = await kling_check(effective, kling_http)()
+            elif provider == "alibaba":
+                if not effective.alibaba_configured:
+                    return {"provider": provider, "status": "disabled", "message": "Kein Key hinterlegt"}
+                results = await alibaba_check(effective, alibaba_http)()
+            elif provider == "meta":
+                if not effective.meta_configured:
+                    return {"provider": provider, "status": "disabled", "message": "Kein Key hinterlegt"}
+                results = await meta_check(effective, meta_http)()
+            elif provider == "openai":
+                if not effective.openai_configured:
+                    return {"provider": provider, "status": "disabled", "message": "Kein Key hinterlegt"}
+                results = await openai_check(effective, openai_http)()
+            else:
+                raise VaultError(f"Unbekannter Provider '{provider}'", 404, "unknown_provider")
+        finally:
+            for c in temp_clients:
+                with suppress(Exception):
+                    await c.close()
+
+        failures = [msg for _, msg, down in results if msg and not down]
+        unreachable = [msg for _, msg, down in results if msg and down]
+        if failures:
+            return {"provider": provider, "status": "invalid", "message": "; ".join(failures)}
+        if unreachable:
+            return {"provider": provider, "status": "unreachable", "message": "; ".join(unreachable)}
+        return {"provider": provider, "status": "valid", "message": "Verbindung erfolgreich (kostenloser Read-only-Check)"}
+
+    @app.get("/v1/vault/tokens")
+    async def vault_list_tokens(request: Request) -> dict[str, Any]:
+        user = _require_vault_user(request)
+        return {"object": "list", "data": vault.list_tokens(user["id"])}
+
+    @app.post("/v1/vault/tokens")
+    async def vault_create_token(request: Request) -> dict[str, Any]:
+        user = _require_vault_user(request)
+        body = await json_body(request)
+        scopes = body.get("scopes") if isinstance(body.get("scopes"), list) else None
+        expires = body.get("expires_in_days")
+        return vault.create_token(
+            user["id"],
+            str(body.get("name") or ""),
+            scopes=[str(s) for s in scopes] if scopes is not None else None,
+            expires_in_days=int(expires) if expires not in (None, "", 0) else None,
+        )
+
+    @app.delete("/v1/vault/tokens/{token_id}")
+    async def vault_revoke_token(token_id: str, request: Request) -> dict[str, Any]:
+        user = _require_vault_user(request)
+        vault.revoke_token(user["id"], token_id)
+        return {"revoked": True, "id": token_id}
+
+    @app.get("/v1/vault/users")
+    async def vault_list_users(request: Request) -> dict[str, Any]:
+        _require_admin(request)
+        return {"object": "list", "data": vault.list_users()}
+
+    @app.post("/v1/vault/users")
+    async def vault_create_user(request: Request) -> dict[str, Any]:
+        _require_admin(request)
+        body = await json_body(request)
+        return vault.create_user(
+            str(body.get("username") or ""),
+            str(body.get("password") or ""),
+            role=str(body.get("role") or "user"),
+            allow_env_fallback=bool(body.get("allow_env_fallback", False)),
+        )
+
+    @app.patch("/v1/vault/users/{user_id}")
+    async def vault_update_user(user_id: str, request: Request) -> dict[str, Any]:
+        _require_admin(request)
+        body = await json_body(request)
+        updated = vault.update_user(
+            user_id,
+            role=str(body["role"]) if "role" in body and body["role"] is not None else None,
+            active=bool(body["active"]) if "active" in body and body["active"] is not None else None,
+            allow_env_fallback=(
+                bool(body["allow_env_fallback"])
+                if "allow_env_fallback" in body and body["allow_env_fallback"] is not None
+                else None
+            ),
+            password=str(body["password"]) if body.get("password") else None,
+        )
+        await _evict_user_runtime(user_id)
+        return updated
+
+    @app.delete("/v1/vault/users/{user_id}")
+    async def vault_delete_user(user_id: str, request: Request) -> dict[str, Any]:
+        admin = _require_admin(request)
+        if admin.get("id") and admin["id"] == user_id:
+            raise VaultError("Du kannst deinen eigenen Admin-Account nicht löschen", 400)
+        vault.delete_user(user_id)
+        await _evict_user_runtime(user_id)
+        return {"deleted": True, "id": user_id}
+
+    # --- Built-in Streamable HTTP MCP Server (`/mcp`) -----------------------
+
+    mcp_handler = MCPHandler(
+        prompt_guides=prompt_guides,
+        collect_models=lambda _req: collect_models(),
+        create_video=lambda _req, data: create_from(normalize_fields(data), None),
+        get_video=lambda _req, vid: get_video(vid),
+        list_videos=lambda _req, query: combined_list(query),
+        delete_video=lambda _req, vid: delete_video(vid),
+    )
+
+    @app.post("/mcp")
+    async def mcp_post(request: Request) -> Response:
+        return await mcp_handler.handle_post(request)
+
+    @app.get("/mcp")
+    async def mcp_get() -> JSONResponse:
+        return JSONResponse(
+            {
+                "name": "modelark-ai-studio",
+                "version": __version__,
+                "transport": "streamable-http",
+                "hint": "Send JSON-RPC 2.0 POST requests with Authorization: Bearer <msk_...>",
+            }
+        )
+
+    @app.delete("/mcp")
+    async def mcp_delete() -> Response:
+        return Response(status_code=204)
 
     for route in app.routes:
         if isinstance(route, APIRoute) and not route.tags:

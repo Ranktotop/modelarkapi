@@ -1,6 +1,64 @@
 export type MediaKind = "image" | "video" | "audio";
 export type OutputModality = "video" | "image";
-export type WorkspaceTab = "video" | "image" | "assets";
+export type WorkspaceTab = "video" | "image" | "assets" | "settings";
+
+export type SessionUser = {
+  id: string;
+  username: string;
+  role: "admin" | "user" | string;
+};
+
+export type VaultProviderField = {
+  name: string;
+  label: string;
+  secret: boolean;
+  required: boolean;
+  multiline: boolean;
+  placeholder: string;
+  default: string;
+  options: string[];
+  configured: boolean;
+  value: string;
+};
+
+export type VaultProviderEntry = {
+  id: string;
+  label: string;
+  description: string;
+  modalities: string[];
+  source: "user" | "env" | "none";
+  configured: boolean;
+  user_configured: boolean;
+  env_fallback_available: boolean;
+  hint: string;
+  updated_at: number | null;
+  fields: VaultProviderField[];
+};
+
+export type VaultToken = {
+  id: string;
+  name: string;
+  token_prefix: string;
+  scopes: string[];
+  created_at: number;
+  last_used_at: number | null;
+  expires_at: number | null;
+  revoked_at: number | null;
+  active: boolean;
+  token?: string;
+};
+
+export type AdminUser = {
+  id: string;
+  username: string;
+  role: "admin" | "user";
+  active: boolean;
+  allow_env_fallback: boolean;
+  created_at: number;
+  updated_at: number;
+  provider_count?: number;
+  token_count?: number;
+};
 
 export type Reference = {
   id: string;

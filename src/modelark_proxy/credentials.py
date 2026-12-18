@@ -33,6 +33,7 @@ LABELS = {
     "kling": "Kling",
     "alibaba": "Alibaba Cloud",
     "meta": "Meta",
+    "openai": "OpenAI",
 }
 
 # (component, error message or None, unreachable)
@@ -287,6 +288,30 @@ def meta_check(settings: Settings, http: httpx.AsyncClient) -> Check:
 
     async def check() -> list[ComponentResult]:
         message, down = await _guarded(timeout, "META_API_KEY", "Meta", account)
+        return [("api_key", message, down)]
+
+    return check
+
+
+def openai_check(settings: Settings, http: httpx.AsyncClient) -> Check:
+    timeout = settings.credential_validation_timeout_seconds
+
+    async def account() -> str | None:
+        if not settings.openai_api_key:
+            return "OPENAI_API_KEY is not configured"
+        base = settings.openai_base_url.rstrip("/")
+        response = await http.get(
+            f"{base}/models",
+            headers={"authorization": f"Bearer {settings.openai_api_key}"},
+        )
+        if response.is_success:
+            return None
+        if response.status_code >= 500 or response.status_code == 429:
+            raise httpx.HTTPError(f"HTTP {response.status_code}")
+        return f"OPENAI_API_KEY was rejected with HTTP {response.status_code}"
+
+    async def check() -> list[ComponentResult]:
+        message, down = await _guarded(timeout, "OPENAI_API_KEY", "OpenAI", account)
         return [("api_key", message, down)]
 
     return check

@@ -39,6 +39,7 @@ import {
 } from "./Modals";
 import { ModelPicker } from "./ModelPicker";
 import { usePwaInstall } from "./pwa";
+import { SettingsWorkspace } from "./SettingsWorkspace";
 import { EMPTY_EXTRAS, TASK_MODES, TaskFields, taskError, taskPayload } from "./TaskFields";
 import type { TaskExtras } from "./TaskFields";
 import type {
@@ -46,6 +47,7 @@ import type {
   MediaKind,
   ModelCapabilities,
   Reference,
+  SessionUser,
   StudioConfig,
   WorkspaceTab,
 } from "./types";
@@ -198,14 +200,26 @@ function Login({ onSuccess }: { onSuccess: () => Promise<boolean> }) {
 }
 
 function App() {
-  const [session, setSession] = useState<{ authenticated: boolean; required: boolean } | null>(null);
+  const [session, setSession] = useState<{
+    authenticated: boolean;
+    required: boolean;
+    user?: SessionUser | null;
+  } | null>(null);
   const [config, setConfig] = useState<StudioConfig | null>(null);
   const [initializationError, setInitializationError] = useState("");
+
+  const refreshConfig = useCallback(async (): Promise<void> => {
+    setConfig(await api<StudioConfig>("/api/config"));
+  }, []);
 
   const initialize = useCallback(async (): Promise<boolean> => {
     setInitializationError("");
     try {
-      const current = await api<{ authenticated: boolean; required: boolean }>("/api/session");
+      const current = await api<{
+        authenticated: boolean;
+        required: boolean;
+        user?: SessionUser | null;
+      }>("/api/session");
       setSession(current);
       if (current.authenticated) {
         setConfig(await api<StudioConfig>("/api/config"));
@@ -247,17 +261,36 @@ function App() {
   if (!session) return <div className="hf-boot"><div className="hf-spinner" /></div>;
   if (!session.authenticated) return <Login onSuccess={initialize} />;
   if (!config) return <div className="hf-boot"><div className="hf-spinner" /></div>;
-  return <Studio config={config} onLogout={() => setSession({ authenticated: false, required: true })} />;
+  return (
+    <Studio
+      config={config}
+      user={session.user || null}
+      onConfigChanged={refreshConfig}
+      onLogout={() => setSession({ authenticated: false, required: true, user: null })}
+    />
+  );
 }
 
 function initialWorkspaceFromUrl(): WorkspaceTab {
   if (typeof window === "undefined") return "video";
   const param = new URLSearchParams(window.location.search).get("workspace");
-  if (param === "image" || param === "assets" || param === "video") return param;
+  if (param === "image" || param === "assets" || param === "video" || param === "settings") {
+    return param;
+  }
   return "video";
 }
 
-function Studio({ config, onLogout }: { config: StudioConfig; onLogout: () => void }) {
+function Studio({
+  config,
+  user,
+  onConfigChanged,
+  onLogout,
+}: {
+  config: StudioConfig;
+  user: SessionUser | null;
+  onConfigChanged: () => Promise<void>;
+  onLogout: () => void;
+}) {
   const pwa = usePwaInstall();
   const [workspace, setWorkspace] = useState<WorkspaceTab>(initialWorkspaceFromUrl);
   const [mobileVideoPane, setMobileVideoPane] = useState<"create" | "feed">("create");
@@ -806,6 +839,14 @@ function Studio({ config, onLogout }: { config: StudioConfig; onLogout: () => vo
                 <em className="hf-nav-count">{references.length + assetRefs.length}</em>
               )}
             </button>
+            <button
+              type="button"
+              className={`hf-nav-link ${workspace === "settings" ? "active" : ""}`}
+              onClick={() => setWorkspace("settings")}
+            >
+              <Icon name="key" />
+              Keys &amp; Konto
+            </button>
           </nav>
         </div>
 
@@ -913,6 +954,17 @@ function Studio({ config, onLogout }: { config: StudioConfig; onLogout: () => vo
                   onOpenGuide={openGuideModal}
                   hasGuide={Boolean(selectedModel?.prompt_guide)}
                 />
+                {!videoModels.length && (
+                  <button
+                    type="button"
+                    className="hf-btn lime full sm"
+                    style={{ marginTop: 8 }}
+                    onClick={() => setWorkspace("settings")}
+                  >
+                    <Icon name="key" />
+                    Eigene Provider-Keys hinterlegen
+                  </button>
+                )}
               </div>
 
               {/* Draft -> 1080p Final Cut Mode */}
@@ -1629,6 +1681,12 @@ function Studio({ config, onLogout }: { config: StudioConfig; onLogout: () => vo
         </main>
       )}
 
+      {workspace === "settings" && (
+        <main className="hf-main-full">
+          <SettingsWorkspace user={user} onConfigChanged={onConfigChanged} />
+        </main>
+      )}
+
       {/* Subtle compact footer */}
       <footer className="hf-footer">
         <div className="hf-footer-left">
@@ -1682,6 +1740,14 @@ function Studio({ config, onLogout }: { config: StudioConfig; onLogout: () => vo
             )}
           </span>
           <span>Assets</span>
+        </button>
+        <button
+          type="button"
+          className={`hf-mobile-tab ${workspace === "settings" ? "active" : ""}`}
+          onClick={() => setWorkspace("settings")}
+        >
+          <Icon name="key" />
+          <span>Keys</span>
         </button>
       </nav>
 

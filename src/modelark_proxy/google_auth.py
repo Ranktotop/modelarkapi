@@ -18,12 +18,21 @@ TokenSource = Callable[[], Awaitable[str]]
 class VertexTokenSource:
     """Hands out a valid access token, refreshing it shortly before expiry."""
 
-    def __init__(self, credentials_file: Path | None) -> None:
+    def __init__(
+        self,
+        credentials_file: Path | None,
+        service_account_info: dict | None = None,
+    ) -> None:
         self.credentials_file = credentials_file
+        self.service_account_info = service_account_info
         self.credentials = None
         self.lock = asyncio.Lock()
 
     def _load(self):
+        if self.service_account_info:
+            return service_account.Credentials.from_service_account_info(
+                self.service_account_info, scopes=SCOPES
+            )
         if self.credentials_file:
             return service_account.Credentials.from_service_account_file(
                 str(self.credentials_file), scopes=SCOPES
