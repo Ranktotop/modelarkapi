@@ -390,21 +390,21 @@ export function ImageStudio({
               ))}
             </div>
           )}
-          <div className="hf-dock-main">
-            <div className="hf-dock-left">
-              <textarea
-                className="hf-dock-textarea"
-                rows={2}
-                value={prompt}
-                disabled={!hasModels}
-                onChange={event => setPrompt(event.target.value)}
-                placeholder={
-                  hasModels
-                    ? "Beschreibe das Bild, das du dir vorstellst …"
-                    : "Sobald ein Bildmodell (z. B. Muse Image 2 / Kling Image 4.0) im Proxy aktiv ist, kannst du hier direkt generieren …"
-                }
-              />
-              <div className="hf-dock-controls">
+          <div className="hf-dock-composer">
+            <textarea
+              className="hf-dock-textarea"
+              rows={2}
+              value={prompt}
+              disabled={!hasModels}
+              onChange={event => setPrompt(event.target.value)}
+              placeholder={
+                hasModels
+                  ? "Beschreibe das Bild, das du dir vorstellst …"
+                  : "Sobald ein Bildmodell (z. B. Muse Image 2 / Kling Image 4.0) im Proxy aktiv ist, kannst du hier direkt generieren …"
+              }
+            />
+            <div className="hf-dock-toolbar">
+              <div className="hf-dock-params">
                 <input
                   ref={fileInput}
                   hidden
@@ -495,38 +495,6 @@ export function ImageStudio({
                     </select>
                   </label>
                 )}
-                <button
-                  type="button"
-                  className={`hf-dock-pill optimize-pill ${!promptOptimizer?.available ? "locked" : ""}`}
-                  disabled={!hasModels || optimizing || (Boolean(promptOptimizer?.available) && !prompt.trim())}
-                  onClick={() => void optimizeImagePrompt()}
-                  title={
-                    promptOptimizer?.available
-                      ? `Prompt auf ${selectedModel?.label || "das Bildmodell"} optimieren (${promptOptimizer.model})`
-                      : "OpenAI- oder Gemini-Key unter Keys & Konto hinterlegen"
-                  }
-                >
-                  <Icon name={promptOptimizer?.available ? "wand" : "lock"} />
-                  <span>{optimizing ? "Optimiere …" : "Optimieren"}</span>
-                </button>
-                <div className="hf-lang-toggle compact" role="group" aria-label="Zielsprache">
-                  <button
-                    type="button"
-                    className={optLang === "keep" ? "active" : ""}
-                    onClick={() => setOptLang("keep")}
-                    title="Eingabesprache beibehalten"
-                  >
-                    Orig
-                  </button>
-                  <button
-                    type="button"
-                    className={optLang === "en" ? "active" : ""}
-                    onClick={() => setOptLang("en")}
-                    title="Auf Englisch optimieren"
-                  >
-                    EN
-                  </button>
-                </div>
                 <div className="hf-dock-pill stepper-pill" title="Anzahl Bilder">
                   <button
                     type="button"
@@ -545,20 +513,55 @@ export function ImageStudio({
                   </button>
                 </div>
               </div>
-            </div>
 
-            <button
-              type="button"
-              className="hf-dock-generate"
-              disabled={!hasModels || creating || uploading}
-              onClick={requestGenerate}
-            >
-              <strong>{creating ? "LÄUFT …" : "GENERIEREN"}</strong>
-              <span>
-                <Icon name="spark" />
-                {hasModels ? providerLabel(caps) : "Bereit"}
-              </span>
-            </button>
+              <div className="hf-dock-actions">
+                <div className="hf-dock-opt-group">
+                  <button
+                    type="button"
+                    className={`hf-dock-pill optimize-pill ${!promptOptimizer?.available ? "locked" : ""}`}
+                    disabled={!hasModels || optimizing || (Boolean(promptOptimizer?.available) && !prompt.trim())}
+                    onClick={() => void optimizeImagePrompt()}
+                    title={
+                      promptOptimizer?.available
+                        ? `Prompt auf ${selectedModel?.label || "das Bildmodell"} optimieren (${promptOptimizer.model})`
+                        : "OpenAI- oder Gemini-Key unter Keys & Konto hinterlegen"
+                    }
+                  >
+                    <Icon name={promptOptimizer?.available ? "wand" : "lock"} />
+                    <span>{optimizing ? "Optimiere …" : "Optimieren"}</span>
+                  </button>
+                  <div className="hf-lang-toggle compact" role="group" aria-label="Zielsprache">
+                    <button
+                      type="button"
+                      className={optLang === "keep" ? "active" : ""}
+                      onClick={() => setOptLang("keep")}
+                      title="Eingabesprache beibehalten"
+                    >
+                      Orig
+                    </button>
+                    <button
+                      type="button"
+                      className={optLang === "en" ? "active" : ""}
+                      onClick={() => setOptLang("en")}
+                      title="Auf Englisch optimieren"
+                    >
+                      EN
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  className="hf-dock-generate"
+                  disabled={!hasModels || creating || uploading}
+                  onClick={requestGenerate}
+                  title={hasModels ? `Mit ${providerLabel(caps)} generieren` : "Bereit"}
+                >
+                  <Icon name="spark" />
+                  <strong>{creating ? "Läuft …" : "Generieren"}</strong>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </div>

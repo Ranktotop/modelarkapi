@@ -2006,9 +2006,9 @@ svg {
 
 .hf-floating-dock {
   pointer-events: auto;
-  width: min(880px, 100%);
+  width: min(980px, 100%);
   border-radius: 20px;
-  padding: 10px;
+  padding: 12px 14px;
   background: var(--dock);
   border: 1px solid var(--border-strong);
   box-shadow: 0 28px 60px rgba(0, 0, 0, 0.65);
@@ -2063,18 +2063,10 @@ svg {
   place-items: center;
 }
 
-.hf-dock-main {
-  display: flex;
-  align-items: stretch;
-  gap: 10px;
-}
-
-.hf-dock-left {
-  flex: 1;
-  min-width: 0;
+.hf-dock-composer {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .hf-dock-textarea {
@@ -2083,7 +2075,7 @@ svg {
   border: 0;
   background: transparent;
   outline: none;
-  padding: 4px 6px;
+  padding: 4px 4px 0;
   font-size: 14px;
   line-height: 1.45;
   color: var(--text);
@@ -2093,17 +2085,37 @@ svg {
   color: var(--text-muted);
 }
 
-.hf-dock-controls {
+.hf-dock-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  overflow-x: auto;
-  padding-bottom: 2px;
-  scrollbar-width: none;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
 
-.hf-dock-controls::-webkit-scrollbar {
-  display: none;
+.hf-dock-params {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.hf-dock-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  margin-left: auto;
+}
+
+.hf-dock-opt-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .hf-dock-icon-pill,
@@ -2174,40 +2186,32 @@ svg {
 }
 
 .hf-dock-generate {
-  width: 128px;
+  height: 36px;
+  padding: 0 18px;
   flex: none;
   border: 0;
-  border-radius: 13px;
+  border-radius: 10px;
   background: var(--lime);
   color: var(--lime-ink);
-  box-shadow: inset 0 -3px 0 #8ea818, inset 0 1px 0 #e6ff73;
-  display: flex;
-  flex-direction: column;
+  box-shadow: inset 0 -2px 0 #8ea818, inset 0 1px 0 #e6ff73;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 6px;
   cursor: pointer;
+  white-space: nowrap;
   transition: background 0.15s, transform 0.12s;
 }
 
 .hf-dock-generate strong {
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-}
-
-.hf-dock-generate span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  font-weight: 600;
-  opacity: 0.85;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
 }
 
 .hf-dock-generate svg {
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
 }
 
 .hf-dock-generate:hover:not(:disabled) {
@@ -3390,11 +3394,8 @@ svg {
     padding: 0 10px;
   }
 
-  .hf-dock-controls {
-    flex-wrap: wrap;
-    overflow-x: visible;
-    padding-bottom: 0;
-    gap: 6px;
+  .hf-floating-dock {
+    padding: 10px 12px;
   }
 
   .hf-dock-pill.select-pill select {
@@ -3402,7 +3403,7 @@ svg {
   }
 
   .hf-image-canvas {
-    padding: 12px 12px 275px;
+    padding: 12px 12px 290px;
   }
 
   .hf-image-grid.mode-masonry,
@@ -3430,15 +3431,22 @@ svg {
     display: inline;
   }
 
-  .hf-dock-main {
+  .hf-dock-actions {
+    width: 100%;
+    margin-left: 0;
     flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .hf-dock-opt-group {
+    width: 100%;
+    justify-content: space-between;
   }
 
   .hf-dock-generate {
     width: 100%;
-    height: 46px;
-    flex-direction: row;
-    gap: 8px;
+    height: 44px;
   }
 
   .hf-login-shell {
