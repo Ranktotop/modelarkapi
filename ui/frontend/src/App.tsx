@@ -1706,7 +1706,7 @@ function Studio({
                 <h3>{jobs.length ? "Keine Treffer für diesen Filter" : "Noch keine Generierungen"}</h3>
                 <p>
                   {jobs.length
-                    ? "Setze den Suchbegriff oder Statusfilter zurück, um alle Videos der letzten 24 Stunden zu sehen."
+                    ? "Setze den Suchbegriff oder Statusfilter zurück, um alle gespeicherten Videos zu sehen."
                     : "Wähle links ein Modell (Seedance, Veo, Omni, Kling 4.5, HappyWan oder Muse Video 2) und starte deine erste Szene."}
                 </p>
               </div>

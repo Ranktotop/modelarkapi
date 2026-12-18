@@ -247,7 +247,6 @@ export function ConfirmModal({
         <h2>{title}</h2>
         <p className="hf-modal-copy">
           Dieser Auftrag verursacht Nutzungskosten bei <strong>{billingParty(capabilities)}</strong>.
-          Das Ergebnis bleibt ungefähr 24 Stunden im Studio abrufbar.
         </p>
         <div className="hf-confirm-specs">
           {specs.filter(Boolean).map((spec, index) => (
