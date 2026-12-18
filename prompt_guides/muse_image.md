@@ -1,41 +1,41 @@
 # Meta Muse Image 2 Prompting Guide
 
-Gilt für **`muse-image-2.0`** über denselben **`META_API_KEY`** wie Muse Video 2.
+Applies to **`muse-image-2.0`** using the same **`META_API_KEY`** as Muse Video 2.
 
 ---
 
-## 1. Stärken von Muse Image 2.0
+## 1. Core Strengths
 
-- **Fotorealismus & Grafikdesign:** Stark bei realistischen Fotos, Postern, Diagrammen, Infografiken, UI-/Web-Mockups und sauberem Lettering.
-- **Präzise Edits mit bis zu 10 Referenzen:** Über `/v1/images/edits` lassen sich bis zu 10 Referenzbilder kombinieren und gezielt über `@Image1`, `@Image2`, … adressieren.
-- **Minimale Seiteneffekte beim Bearbeiten:** Ändert gezielt nur den angeforderten Bildbereich und hält den Rest der Komposition stabil.
-
----
-
-## 2. Prompt-Aufbau für Text-to-Image
-
-- **Länge:** Bis zu 4.000 Zeichen — nutze klare, präzise Sätze.
-- **Klare Hierarchie:** Erst Hauptmotiv, dann Umgebung, dann Beleuchtung, dann Stil/Kamera.
-- **Text im Bild:** Exakten Wortlaut in Anführungszeichen schreiben und Schriftstil sowie Platzierung nennen.
-
-**Beispiel:**
-> „Eine dokumentarische Weitwinkelaufnahme einer kleinen Buchhandlung in Lissabon zur blauen Stunde, warmes Licht fällt durch das offene Schaufenster auf das nasse Straßenpflaster, über dem Eingang hängt ein verwittertes Holzschild mit der goldenen Aufschrift ‚LIVRARIA DO SOL‘, authentische 35-mm-Fotografie, natürliche Farben.“
+- **Photorealism & graphic design:** Strong at authentic photography, posters, diagrams, infographics, UI/web mockups, and clean lettering.
+- **Precision multi-reference edits (up to 10 images):** Via `/v1/images/edits`, combine up to 10 reference images and address them cleanly with `@Image1`, `@Image2`, ….
+- **Minimal side effects on edits:** Modifies only the requested region while keeping the rest of the composition locked.
 
 ---
 
-## 3. Multi-Referenz & Bearbeitung (`@Image1`-Syntax)
+## 2. Text-to-Image Prompt Structure
 
-Sobald du ein oder mehrere Referenzbilder anhängst, wechselt das Studio automatisch auf den Edit-Endpunkt (`/v1/images/edits`). Adressiere deine Bilder explizit in der Reihenfolge ihres Uploads:
+- **Length:** Up to 4,000 characters — use clear, structured sentences.
+- **Clear hierarchy:** Main subject first, then setting, then lighting, then camera/style.
+- **In-image text:** Put exact literal wording in double quotes (`"..."`) and specify typeface style and placement.
 
-- **1 Bild bearbeiten:**
-  > „Behalte die Person und den Hintergrund aus @Image1 exakt bei, aber ändere die Jacke in einen dunkelolivgrünen Wollmantel und füge weiches Nachmittagslicht von rechts hinzu.“
-- **Mehrere Bilder kombinieren:**
-  > „Platziere das Produkt aus @Image1 auf dem Marmortisch aus @Image2 und übernimm die warme, filmische Farbstimmung aus @Image3.“
+**Example:**
+> Documentary wide-angle photograph of a small Lisbon bookshop at blue hour, warm interior tungsten light spilling through the open shop window onto wet cobblestones, a weathered wooden sign above the entrance reading "LIVRARIA DO SOL" in gold serif lettering, authentic 35mm photography, natural color rendition.
 
 ---
 
-## 4. Parameter-Tipps
+## 3. Multi-Reference & Editing (`@Image1` Syntax)
 
-- **Seitenverhältnis (`aspect_ratio`):** `auto`, `1:1`, `16:9`, `9:16`, `4:3`, `3:4`, `3:2`, `2:3`, `4:5`, `5:4`, `21:9`.
-- **Auflösung (`resolution`):** Standardmäßig ~2,5 MP; `1K` / `2K` steuern präzise Pixelmaße (bis ~4,6 MP).
-- **Perfektes Duo:** Erstelle Charakter- oder Produkt-Keyframes mit **Muse Image 2.0** und animiere sie direkt per **„Animieren“** weiter mit **Muse Video 2.0** inklusive synchronem Audio!
+Whenever one or more reference images are attached, requests route to `/v1/images/edits`. Address uploaded images in 1-based upload order:
+
+- **Single-image edit:**
+  > Keep the person and background from @Image1 completely unchanged, but replace the jacket with a dark olive wool coat and add soft afternoon sunlight entering from the right.
+- **Multi-image composite:**
+  > Place the product from @Image1 onto the marble table from @Image2 and match the warm cinematic color grading of @Image3.
+
+---
+
+## 4. Parameter Guidelines
+
+- **Aspect ratios (`aspect_ratio`):** `auto`, `1:1`, `16:9`, `9:16`, `4:3`, `3:4`, `3:2`, `2:3`, `4:5`, `5:4`, `21:9`.
+- **Resolution (`resolution`):** Default ~2.5 MP; `1K` / `2K` map to exact pixel dimensions (up to ~4.6 MP).
+- **Image → Video workflow:** Generate character or product keyframes in **Muse Image 2.0**, then animate them seamlessly in **Muse Video 2.0** with synchronized native audio.

@@ -1,47 +1,47 @@
 # BytePlus Seedream Prompting Guide
 
-Gilt für die BytePlus-ModelArk-Bildfamilie (nutzt denselben **`ARK_API_KEY`** wie Seedance):
-- **`dola-seedream-5-5-261028`** (*Seedream 5.5*) — neuestes Flaggschiff mit exzellenter Fotorealistik, OCR-/Texttreue und präziser Multi-Referenz-Komposition.
-- **`dola-seedream-5-0-pro-260628`** (*Seedream 5.0 Pro*) — hohe Bildqualität für Produkt-, Fashion- und Kampagnen-Visuals.
-- **`dola-seedream-5-0-flash-260915`** (*Seedream 5.0 Flash*) — sehr schnelle Generierung für zügige Iterationen.
-- **`seedream-4-5-251128`** (*Seedream 4.5*) — bewährter Allrounder mit Multi-Referenz-Unterstützung.
+Applies to the BytePlus ModelArk image family (uses `ARK_API_KEY`):
+- **`dola-seedream-5-5-261028`** (*Seedream 5.5*) — latest flagship with top photorealism, crisp OCR/text fidelity, and accurate multi-reference compositing.
+- **`dola-seedream-5-0-pro-260628`** (*Seedream 5.0 Pro*) — high-craft product, fashion, and campaign imagery.
+- **`dola-seedream-5-0-flash-260915`** (*Seedream 5.0 Flash*) — very fast generation for rapid iteration.
+- **`seedream-4-5-251128`** (*Seedream 4.5*) — reliable all-rounder with multi-reference support.
 
-> **Hinweis:** Die gewünschten Seedream-Versionen müssen einmalig in der BytePlus ModelArk Console im Account aktiviert sein.
-
----
-
-## 1. Stärken von Seedream
-
-- **Kommerzielle Fotografie & Editorial:** Sehr starke Hauttexturen, glaubwürdiges Studiolicht, präzise Produktmaterialien (Glas, Metall, Textilien).
-- **Plakat- & Verpackungstext:** Klare Darstellung von Marken- und Überschriften-Texten, besonders in Seedream 5.0 Pro und 5.5.
-- **Stil- und Motivkonsistenz:** Über Referenzbilder lassen sich Figuren, Outfits und Produkte zuverlässig in neue Szenen übertragen.
+> **Note:** Desired Seedream models must be activated once in the BytePlus ModelArk Console.
 
 ---
 
-## 2. Optimale Prompt-Formel
+## 1. Core Strengths
 
+- **Commercial photography & editorial:** Convincing skin texture, believable studio lighting, tactile product materials (glass, brushed metal, textiles).
+- **Poster & packaging text:** Clean brand lettering and headlines, especially in Seedream 5.0 Pro and 5.5.
+- **Style & subject consistency:** Reference images reliably carry characters, outfits, and products into new environments.
+
+---
+
+## 2. Optimal Prompt Formula
+
+```text
+[Style / Medium] + [Main Subject & Details] + [Setting / Background] + [Lighting & Color Mood] + [Camera / Composition]
 ```
-[Stil / Medium] + [Hauptmotiv & Details] + [Umgebung / Hintergrund] + [Licht & Farbstimmung] + [Kamera / Komposition]
-```
 
-**Beispiel (Produkt):**
-> „Studio-Produktfotografie einer mattschwarzen Espressomaschine mit gebürsteten Messing-Akzenten auf einer dunklen Travertin-Arbeitsplatte, feiner Dampf steigt aus der Siebträger-Düse, warmes seitliches Morgenlicht wirft lange weiche Schatten, 50-mm-Objektiv, extrem scharfe Materialtextur, ruhiger minimalistischer Hintergrund.“
+**Example (Product):**
+> Studio product photography of a matte black espresso machine with brushed brass accents on a dark travertine countertop, delicate steam rising from the steam wand, warm raking morning side light casting long soft shadows, 50mm lens, razor-sharp material textures, calm minimalist background.
 
-**Beispiel (Typografie / Poster):**
-> „Modernes Schweizer Grafikdesign-Poster für ein Architektur-Festival, asymmetrisches Raster, warmes Off-White-Papier mit feiner Körnung, kräftige schwarze Headline ‚FORM & LICHT‘ oben links, kleine rote Datumszeile ‚2026‘ unten rechts, klares geometrisches Bauhaus-Motiv in der Mitte.“
+**Example (Typography / Poster):**
+> Modern Swiss graphic design poster for an architecture festival, asymmetric grid on warm off-white textured paper, bold black headline "FORM & LICHT" at top-left, small red year "2026" at bottom-right, clean geometric Bauhaus composition in the center.
 
 ---
 
-## 3. Referenzen & Image-to-Image
+## 3. References & Image-to-Image
 
-- Lade ein oder mehrere Referenzbilder hoch und gib genau an, welche Elemente erhalten bleiben sollen:
-  - *„Übernimm exakt das Design der Sneaker aus dem Referenzbild und zeige sie getragen auf regennassem Kopfsteinpflaster bei Nacht.“*
-  - *„Kombiniere die Person aus Bild 1 mit dem Mantel aus Bild 2 in einer Pariser Café-Szene im Herbst.“*
+- Upload one or more reference images and specify precisely which elements stay locked:
+  - *"Keep the exact sneaker design from the reference image and show it worn on rain-slicked cobblestones at night."*
+  - *"Combine the person from Image 1 with the wool coat from Image 2 inside an autumn Parisian café."*
 
 ---
 
-## 4. Parameter-Tipps
+## 4. Parameter Guidelines
 
-- **Auflösung (`resolution`):** `1K`, `2K` (empfohlener Standard), `4K` (maximale Schärfe).
-- **Seitenverhältnis (`aspect_ratio`):** Wird automatisch auf die passende ModelArk-Größe gemappt (`1:1`, `16:9`, `9:16`, `4:3`, `3:4`, `3:2`, `2:3`, `21:9`).
-- **Tipp:** Für nahtlose Seedance-2.5-Videos erstelle den ersten Frame mit **Seedream 5.5** im identischen Seitenverhältnis und übergebe ihn per **„Animieren“** ins Video-Studio.
+- **Resolution (`resolution`):** `1K`, `2K` (recommended default), `4K` (maximum detail).
+- **Aspect ratios (`aspect_ratio`):** Mapped automatically to ModelArk dimensions (`1:1`, `16:9`, `9:16`, `4:3`, `3:4`, `3:2`, `2:3`, `21:9`).
+- **Seedance synergy:** Generate the opening frame in **Seedream 5.5** at the exact target aspect ratio for seamless animation in **Seedance 2.5**.

@@ -1,81 +1,73 @@
 # Meta Muse Video 2 Prompting Guide
 
-**Stand: 17. Dezember 2026**  
-**Fokus:** Meta Model API `muse-video-2.0` für Text-to-Video, Image-/Reference-to-Video (bis 20 Bilder, 5 Videos, 5 Audios), Video-Editing und nahtlose Clip-Fortsetzungen (`extend` / `previous_video`) mit nativem synchronem Audio.
+**Updated: 2026-12-18**  
+**Scope:** Meta Model API `muse-video-2.0` for text-to-video, image/reference-to-video (up to 20 images, 5 videos, 5 audio files), video editing, and seamless clip continuations (`extend` / `previous_video`) with native synchronized audio.
 
-> **Grundregel:** Beschreibe **nur, was im Clip sichtbar und hörbar ist** – positiv formuliert, wie eine klare Kamera- und Regieanweisung. Jedes Referenzmedium erhält eine eindeutige Rolle über case-sensitive Tags (`@Image1`, `@Video1`, `@Audio1`).
+> **Core Rule:** Describe **only what is visible and audible** in the clip — positively phrased like a clear camera and directing brief. Assign every reference asset an explicit role using case-sensitive tags (`@Image1`, `@Video1`, `@Audio1`).
 
 ---
 
-## 1. Kernfakten (Meta Model API)
+## 1. Key Specifications (Meta Model API)
 
-| Eigenschaft | Wert |
+| Property | Value |
 |---|---|
-| Modell | `muse-video-2.0` |
-| Dauer | `4` bis `30` ganze Sekunden (Default `10`; Sweet Spot ~10 s) |
-| Auflösung & Format | Fest **`720p`** bei **24 fps** (H.264 MP4 + AAC-Audio) |
-| Seitenverhältnisse & Pixelgrößen | `16:9` (`1280x720`, Default), `9:16` (`720x1280`), `4:3` (`960x720`), `3:4` (`720x960`), `1:1` (`720x720`), `21:9` (`1680x720`) |
-| Natives Audio | Immer aktiv (Dialog, SFX, Ambience & Musik in einem Pass – kein Mute-Parameter) |
-| Referenzen | bis **20 Bilder** (≤ 50 MB), bis **5 Videos** (MP4/MOV, exakt 24 fps, exakt Zielgröße, je ≥ 4 s, alle Input-Videos gesamt ≤ 30 s), bis **5 Audios** (MP3/WAV/OGG/FLAC/M4A, gesamt ≤ 128 MiB) |
-| Nicht vorhanden | kein `first_last_frame`-Slot (Keyframes laufen über `reference_images`), kein `seed`, kein `negative_prompt`, kein `watermark`, kein `return_last_frame` |
+| Model | `muse-video-2.0` |
+| Duration | `4` to `30` whole seconds (default `10`; sweet spot ~10s) |
+| Resolution & format | Fixed **`720p`** at **24 fps** (H.264 MP4 + AAC audio) |
+| Aspect ratios & pixel sizes | `16:9` (`1280x720`, default), `9:16` (`720x1280`), `4:3` (`960x720`), `3:4` (`720x960`), `1:1` (`720x720`), `21:9` (`1680x720`) |
+| Native audio | Always enabled (dialogue, SFX, ambience, and music in one pass — no mute toggle) |
+| References | up to **20 images** (≤ 50 MB), up to **5 videos** (MP4/MOV, exact 24 fps, exact output pixel size, ≥ 4s each, ≤ 30s total), up to **5 audios** (MP3/WAV/OGG/FLAC/M4A, ≤ 128 MiB total) |
+| Not supported | no separate `first_last_frame` slot (keyframes use `reference_images`), no `seed`, no `negative_prompt`, no `watermark`, no `return_last_frame` |
 
 ---
 
-## 2. Modi & harte Regeln
+## 2. Modes & Hard Constraints
 
-1. **Text-to-Video (`text_to_video`)**: Ein klarer Vorgang oder wenige Beats pro Clip. Lange Skripte lieber in ~10-s-Clips aufteilen und per `extend` verketten.
-2. **Image-to-Video (`image_to_video`)**: Das Startbild wird als `@Image1` übergeben. Im Prompt explizit festlegen, dass der Clip direkt auf `@Image1` startet, und anschließend Bewegung & Kamera beschreiben.
-3. **Reference-to-Video (`reference_to_video`)**: Bis zu 20 Bilder, 5 Videos und 5 Audios kombinierbar.
-   * Tags sind **case-sensitiv** und zählen pro Medientyp ab `1`: `@Image1`, `@Image2`, …, `@Video1`, …, `@Audio1`, …
-   * **Wichtig:** Verwende niemals ein Tag für ein nicht angehängtes Medium (z. B. `@Image3` bei nur zwei Bildern) – Meta lehnt den Request sonst sofort mit HTTP 400 ab.
-   * Start-, Zwischen- und End-Keyframes lassen sich alle über `reference_images` steuern (z. B. *„Open on @Image1 … reach @Image2 around 5 seconds … end on @Image3“*).
-4. **Video-Editing (`edit`)**: Das Basisvideo (`base_video`) wird als `@Video1` übergeben. Länge und Seitenverhältnis kommen aus `duration` und `ratio` (nicht automatisch aus dem Input-Clip) – für ein längengleiches Edit beides passend setzen.
-5. **Continue / Extend (`extend`)**: Setzt `base_video` (über `previous_video`) nahtlos ab dem letzten Frame fort.
-   * **Ergebnis ist nur der neue Clip** (nicht die gesamte Sequenz).
-   * Im Prompt als **`the previous video`** benennen und nur beschreiben, was als Nächstes passiert.
-   * Abgeschlossene `muse-video-2.0`-Jobs können direkt per `task_id` weiterverwendet werden (ohne Re-Upload).
+1. **Text-to-Video (`text_to_video`):** One clear action or a small number of beats per clip. Break longer scripts into ~10s clips chained via `extend`.
+2. **Image-to-Video (`image_to_video`):** The opening image is passed as `@Image1`. Explicitly state that the clip opens directly on `@Image1`, then describe motion and camera movement.
+3. **Reference-to-Video (`reference_to_video`):** Up to 20 images, 5 videos, and 5 audios.
+   - Tags are **case-sensitive** and 1-indexed per media type: `@Image1`, `@Image2`, …, `@Video1`, …, `@Audio1`, ….
+   - **Never reference an unattached tag** (e.g., `@Image3` when only 2 images are attached) — Meta rejects the request immediately with HTTP 400.
+   - Control opening, midpoint, and closing keyframes via `reference_images` (e.g., *"Open on @Image1 ... reach @Image2 around 5 seconds ... end on @Image3"*).
+4. **Video Editing (`edit`):** Base video (`base_video`) is passed as `@Video1`. Duration and ratio come from explicit request parameters — match both to the source clip for a same-length edit.
+5. **Continue / Extend (`extend`):** Continues `base_video` (via `previous_video`) seamlessly from the last frame.
+   - **Returns only the newly generated continuation clip** (not the stitched sequence).
+   - Refer to the prior footage as **`the previous video`** and describe only what happens next.
+   - Completed `muse-video-2.0` jobs can be extended directly by `task_id` without re-uploading.
 
 ---
 
-## 3. Prompt-Praxis (Best Practices des Meta-Modellteams)
+## 3. Prompting Best Practices
 
-### 3.1 Struktur & Stil
 ```text
-[Subjekt & Referenzen] + [Schauplatz & Handlung] + [Kamera & Einstellungsgröße] + [Dialog in Anführungszeichen] + [Ton/Musik-Vorgaben]
+[Subject & References] + [Setting & Action] + [Camera & Shot Size] + [Quoted Dialogue] + [Audio/Music Direction]
 ```
 
-* **Nur Sicht- und Hörbares beschreiben:** Keine Produktionsnotizen wie *„später Titel einblenden“* oder *„hier schneiden“* – sie landen sonst im Bild.
-* **Positiv formulieren:** *„in a dark blue suit“* statt *„not wearing scrubs“*.
-* **Benannte Figuren statt nackter Tags:** Bei der ersten Erwähnung *„Maya from @Image1“*, danach einfach *„Maya“*.
-* **Multi-Angle Character Sheets** (Front, Seite, Rücken, Nahaufnahme) halten Identität, Kleidung und Produktdetails deutlich stabiler als ein einzelnes Foto.
-* **Schauplatz klar zuweisen:** Bei Ortsbildern explizit schreiben *„The whole scene takes place in @Image2“*, damit das Bild nicht als Poster an einer Wand erscheint.
-* **Text im Bild:** Jeden gewünschten Text wörtlich in Anführungszeichen samt Trägerfläche angeben (z. B. *`The sign reads exactly "OPEN 24 HOURS".`*).
+- **Describe only sight and sound:** Omit production notes (*"add title later"*, *"cut here"*) or they may bleed into the image.
+- **Use positive phrasing:** *"wearing a dark blue suit"* instead of *"not wearing scrubs"*.
+- **Name characters once:** Introduce *"Maya from @Image1"*, then refer to *"Maya"*.
+- **Multi-angle character sheets** (front, side, back, close-up) hold identity and wardrobe far better than a single photo.
+- **Anchor environments explicitly:** Write *"The whole scene takes place in @Image2"* so a location reference is not rendered as a framed picture on a wall.
+- **On-screen text:** Put exact wording in double quotes along with its physical surface (e.g., `The sign reads exactly "OPEN 24 HOURS".`).
 
-### 3.2 Dialog, Stimmen & Audio-Kopie
-* **Dialog:** Gesprochene Sätze wörtlich in Anführungszeichen mit Sprecher angeben (jeden Satz nur einmal im Prompt):
-  > Maya from @Image1 speaks with the voice of @Audio1 and says: "Wir fahren sofort los."
-* **Kein Gerede / keine Musik:** Wenn Stille oder reine Atmo gewünscht ist, explizit `no speech` bzw. `no music` ergänzen.
-* **Originalton 1:1 übernehmen (nur bei neuen Clips & Edits, nicht bei `extend`!):** Eine der festen Schlusszeilen als eigene letzte Zeile anfügen:
+### Dialogue, Voices & Verbatim Audio Copy
+- **Dialogue:** Put spoken lines verbatim in double quotes with speaker attribution (include each spoken line only once):
+  > Maya from @Image1 speaks with the voice of @Audio1 and says in German: "Wir fahren sofort los."
+- **No speech / no music:** Explicitly specify `no speech` and/or `no music` when pure ambience is wanted.
+- **Copy source audio 1:1 (new clips & edits only — not `extend`):** Append one of these exact final lines on its own line:
   ```text
   Copy the audio from @Audio1 as is.
   Keep @Video1's original audio unchanged.
   ```
 
-### 3.3 Strenge Vorgaben für Input-Videos (`edit` / `extend`)
-Externe Input-Videos werden von Meta **nicht** automatisch konvertiert – sie müssen vorab passen:
-* Container: **MP4** oder **MOV**
-* Bildrate: **exakt 24 fps**
-* Auflösung: **exakt eine der 6 Output-Größen** (z. B. `1280x720` für `16:9`)
-* Keine Smartphone-Rotations-Metadaten (Rotation in Pixel einbrennen)
-* Dauer: jeder Clip **≥ 4 s**, alle Input-Videos zusammen **≤ 30 s**
-
-Schnellkonvertierung per `ffmpeg` (Beispiel `16:9`):
+### Strict Input-Video Requirements (`edit` / `extend`)
+External input videos are **not** auto-transcoded by Meta:
+- Container: **MP4** or **MOV**, **exact 24 fps**, **exact target pixel dimensions** (e.g., `1280x720`), rotation baked into pixels (no rotation metadata), **≥ 4s** per clip, **≤ 30s** total.
 ```bash
 ffmpeg -i input.mov -vf "scale=1280:720,fps=24" -c:v libx264 -c:a aac -ac 2 out.mp4
 ```
 
 ---
 
-## 4. Kostenhinweis
-
-`muse-video-2.0` berechnet **$0.08 pro Sekunde Output-Video** sowie **$0.08 pro Sekunde Input-Video** (`reference_videos` und `previous_video`). Referenzbilder, Referenz-Audios und natives Output-Audio kosten nichts extra.
+## 4. Cost Note
+`muse-video-2.0` bills **$0.08/s for output video** plus **$0.08/s for input video** (`reference_videos` and `previous_video`). Reference images, audio references, and native output audio cost nothing extra.

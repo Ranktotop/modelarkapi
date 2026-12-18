@@ -1,43 +1,43 @@
 # Google Nano Banana Prompting Guide
 
-Gilt für die Google-Gemini-Bildfamilie über denselben **Google-Zugang** (Gemini API Key oder Vertex AI) wie Veo und Gemini Omni:
-- **`gemini-nano-banana-3`** (*Nano Banana 3*) — Flaggschiff mit höchster Detailtreue, sauberer Typografie, Ebenenverständnis und Auflösungen bis **4K**.
-- **`gemini-nano-banana-2.1`** (*Nano Banana 2.1*) — sehr schnell, starke Charakter- und Objektkonsistenz über mehrere Edits hinweg.
-- **`gemini-3-pro-image`** (*Nano Banana Pro*) — Studio-Qualität für komplexe Kompositionen, Produktfotografie und anspruchsvolles Licht.
-- **`gemini-3.1-flash-lite-image`** (*Nano Banana 2 Lite*) — extrem schnell & kostengünstig für schnelle Skizzen und Varianten.
+Applies to the Google Gemini image family (uses `GEMINI_API_KEY` or Vertex AI):
+- **`gemini-nano-banana-3`** (*Nano Banana 3*) — flagship with maximum detail, crisp typography, layered scene understanding, and up to **4K** resolution.
+- **`gemini-nano-banana-2.1`** (*Nano Banana 2.1*) — very fast with strong character and object consistency across iterative edits.
+- **`gemini-3-pro-image`** (*Nano Banana Pro*) — studio-grade quality for complex compositions, commercial product photography, and intricate lighting.
+- **`gemini-3.1-flash-lite-image`** (*Nano Banana 2 Lite*) — ultra-fast and low-cost for quick drafts and variations.
 
 ---
 
-## 1. Grundprinzip: Beschreibend statt Keyword-Salat
+## 1. Core Principle: Descriptive Prose Over Tag Soup
 
-Nano Banana basiert nativ auf einem multimodalen Gemini-Sprachmodell. Schreibe deshalb **klare, zusammenhängende Sätze** statt durch Kommas getrennte Schlagwortlisten:
+Nano Banana is natively built on a multimodal Gemini language model. Write **clear, coherent descriptive sentences** rather than comma-separated keyword lists:
 
-> **Gut:** „Ein editoriales Nahaufnahme-Porträt einer Uhrmacherin in einer warm beleuchteten Werkstatt in Zürich, 85-mm-Objektiv, offene Blende f/1.8, weiches Fensterlicht von links, feiner Staub in der Luft, dokumentarischer 35-mm-Filmlook.“
-> **Schlecht:** „watchmaker, woman, workshop, 8k, ultra realistic, masterpiece, trending on artstation, hdr.“
-
----
-
-## 2. Empfohlene Prompt-Struktur
-
-1. **Motiv & Aktion:** Wer oder was steht im Fokus, in welcher Haltung oder Situation?
-2. **Szene & Umgebung:** Konkreter Ort, Vorder-/Hintergrund, Materialien, Requisiten.
-3. **Licht & Stimmung:** Lichtquelle (z. B. tiefstehende Abendsonne, weiche Softbox, Neon-Reflexion auf nassem Asphalt), Farbpalette.
-4. **Kamera & Bildsprache:** Brennweite (`35mm`, `85mm`), Perspektive (Froschperspektive, Vogelperspektive, Makro), Stil (Editorial-Foto, Architektur-Rendering, flache Vektor-Illustration).
-5. **Text im Bild (optional):** Exakten Wortlaut in doppelte Anführungszeichen setzen und Typografie + Position nennen, z. B. *„auf dem mattschwarzen Etikett steht in klarer weißer Grotesk-Schrift ‚SOLAR BREW‘“*.
+> **Good:** Editorial close-up portrait of a watchmaker in a warmly lit Zurich workshop, 85mm lens at f/1.8, soft natural window light from the left, fine dust motes suspended in the air, authentic 35mm documentary film look.  
+> **Bad:** watchmaker, woman, workshop, 8k, ultra realistic, masterpiece, trending on artstation, hdr.
 
 ---
 
-## 3. Bildbearbeitung & Referenzen (Image-to-Image)
+## 2. Recommended Prompt Structure
 
-- Du kannst mehrere Referenzbilder hochladen (z. B. Produkt + Hintergrund + Stilvorlage).
-- Beschreibe **konkret**, was aus welchem Bild übernommen und was verändert werden soll:
-  - *„Behalte die Person und ihre Kleidung exakt aus dem Referenzbild bei, platziere sie jedoch auf einer verschneiten Bergterrasse bei Sonnenuntergang.“*
-  - *„Ersetze den Hintergrund durch ein minimalistisches Beton-Studio mit weichem Streiflicht, ohne das Produkt oder sein Etikett zu verändern.“*
+1. **Subject & action:** Who or what is the focal point, in what pose or moment?
+2. **Scene & environment:** Concrete location, foreground/background layers, materials, props.
+3. **Lighting & mood:** Light source (low late-afternoon sun, softbox key light, neon reflections on wet asphalt) and color palette.
+4. **Camera & visual style:** Focal length (`35mm`, `85mm`), camera angle (low-angle, top-down, macro), medium (editorial photo, architectural rendering, flat vector illustration).
+5. **In-image text (optional):** Put exact wording in straight double quotes (`"..."`) and specify typography and placement, e.g., *on the matte black label, crisp white sans-serif lettering reads "SOLAR BREW"*.
 
 ---
 
-## 4. Parameter-Tipps
+## 3. Image Editing & References (Image-to-Image)
 
-- **Seitenverhältnis (`aspect_ratio`):** `1:1`, `16:9`, `9:16`, `4:3`, `3:4`, `3:2`, `2:3`, `4:5`, `5:4`, `21:9`.
-- **Auflösung (`resolution`):** `1K` (schnell/günstig für Konzepte), `2K` (Standard für Web/Social), `4K` (Print, Hero-Visuals, feine Typografie).
-- **Workflow-Tipp „Bild → Video“:** Generiere dein Keyframe zuerst in `16:9` oder `9:16` mit Nano Banana und klicke anschließend direkt auf **„Animieren“**, um das Bild als Startframe in Veo 3.1, Kling 4.5, HappyWan oder Seedance zu übernehmen.
+- Attach multiple reference images (e.g., product + background + style reference).
+- State **explicitly** what to keep from each image and what to change:
+  - *"Keep the person and their outfit from the reference image completely identical, but place them on a snowy Alpine terrace at sunset."*
+  - *"Replace the background with a minimalist concrete studio with soft raking side light, leaving the product and its label completely untouched."*
+
+---
+
+## 4. Parameter Guidelines
+
+- **Aspect ratios (`aspect_ratio`):** `1:1`, `16:9`, `9:16`, `4:3`, `3:4`, `3:2`, `2:3`, `4:5`, `5:4`, `21:9`.
+- **Resolution (`resolution`):** `1K` (fast/low-cost concepts), `2K` (web/social standard), `4K` (print, hero visuals, fine typography).
+- **Image → Video workflow:** Generate your keyframe in `16:9` or `9:16` with Nano Banana, then pass it straight as the opening frame into Veo 3.1, Kling 4.5, HappyWan, or Seedance.

@@ -1,41 +1,41 @@
 # Kling Image Prompting Guide
 
-Gilt für die Kling-Bildmodelle über denselben **`KLING_API_KEY`** wie Kling Video:
-- **`kling-image-v3`** (*Kling Image 3.0*) — schneller, filmischer Allrounder für Text-to-Image und Einzelbild-Referenzen.
-- **`kling-image-v3-omni`** (*Kling Image 3.0 Omni*) — Multi-Referenz-Spezialist mit natürlicher Sprachsteuerung und bis zu **4K**-Ausgabe.
-- **`kling-image-o1`** (*Kling Image O1*) — stark bei konsistenten Charakter- und Szenen-Kombinationen.
+Applies to Kling image models using the same **`KLING_API_KEY`** as Kling Video:
+- **`kling-image-v3`** (*Kling Image 3.0*) — fast, cinematic all-rounder for text-to-image and single-image reference.
+- **`kling-image-v3-omni`** (*Kling Image 3.0 Omni*) — multi-reference specialist with natural-language control and up to **4K** output.
+- **`kling-image-o1`** (*Kling Image O1*) — strong at consistent character and scene compositing.
 
 ---
 
-## 1. Prompt-Aufbau (Filmische Bildsprache)
+## 1. Prompt Structure (Cinematic Visual Language)
 
-Kling Image reagiert besonders gut auf **cinematische Regie-Angaben** (Lichtsetzung, Kameraoptik, Tiefe, Atmosphäre):
+Kling Image responds best to **cinematic directing cues** (lighting setup, lens optics, spatial depth, atmosphere):
 
-1. **Einstellung & Perspektive:** Nahaufnahme, Halbtotale, Totale, leichte Untersicht, Drohnenperspektive.
-2. **Motiv & Details:** Kleidung, Ausdruck, Materialität, Haltung.
-3. **Umgebung & Tiefe:** Vordergrund-Elemente, Mittelgrund, atmosphärischer Hintergrund (Nebel, Bokeh, Gegenlicht).
-4. **Licht & Color Grading:** Golden Hour, Teal & Orange, weiches Oberlicht, Chiaroscuro, Anamorphic Lens Flare.
+1. **Shot size & perspective:** Close-up, medium shot, wide shot, low-angle, aerial drone view.
+2. **Subject & detail:** Wardrobe, facial expression, fabric/surface textures, posture.
+3. **Environment & depth:** Foreground framing elements, midground action, atmospheric background (mist, bokeh, backlight).
+4. **Lighting & color grading:** Golden hour, teal & orange, soft overhead key light, chiaroscuro, anamorphic lens flare.
 
-**Beispiel:**
-> „Cinematic Medium Shot einer Motorradfahrerin in einer abgenutzten schwarzen Lederjacke neben ihrem Café Racer an einer verlassenen Tankstelle im Regen, glühende rote Neonröhren spiegeln sich im nassen Asphalt, 50-mm-Anamorphic-Objektiv, flache Schärfentiefe, feines Filmkorn.“
-
----
-
-## 2. Multi-Referenz in Omni-Modellen (`<<<image_1>>>`)
-
-Bei **`kling-image-v3-omni`** und **`kling-image-o1`** kannst du mehrere Referenzbilder über die Kling-Tag-Syntax gezielt ansprechen:
-
-> „Zeige die Person aus <<<image_1>>> im Outfit aus <<<image_2>>>, wie sie in der modernen Architektur-Lobby aus <<<image_3>>> durch ein großes Glasfenster nach draußen blickt, warmes Morgenlicht, 35-mm-Editorial-Fotografie.“
-
-**Tipps für saubere Omni-Ergebnisse:**
-- Ordne jedem Referenzbild eine **eindeutige Rolle** zu (Identität vs. Kleidung vs. Ort vs. Stil).
-- Vermeide widersprüchliche Stilvorgaben zwischen Prompt und Referenzbild.
+**Example:**
+> Cinematic medium shot of a female motorcyclist in a worn black leather jacket standing beside her café racer at an abandoned gas station in the rain, glowing red neon tubes reflecting on wet asphalt, 50mm anamorphic lens, shallow depth of field, subtle film grain.
 
 ---
 
-## 3. Parameter-Tipps
+## 2. Multi-Reference in Omni Models (`<<<image_1>>>`)
 
-- **Auflösung (`resolution`):** `1K`, `2K`, sowie `4K` bei `kling-image-v3-omni`.
-- **Seitenverhältnis (`aspect_ratio`):** `1:1`, `16:9`, `9:16`, `4:3`, `3:4`, `3:2`, `2:3`, `21:9`.
-- **Anzahl (`n`):** Bis zu 4 Varianten pro Durchgang zum schnellen Vergleichen.
-- **Direkter Video-Übergang:** Bilder aus Kling Image 3.0 / Omni eignen sich ideal als Startframe für **Kling 4.5 Preview** oder **Kling 3.0** — einfach auf **„Animieren“** klicken!
+For **`kling-image-v3-omni`** and **`kling-image-o1`**, address multiple reference images using Kling tag syntax:
+
+> Show the person from <<<image_1>>> wearing the outfit from <<<image_2>>>, looking out through a floor-to-ceiling glass window inside the modern architectural lobby from <<<image_3>>>, warm morning light, 35mm editorial photography.
+
+**Tips for clean Omni results:**
+- Assign each reference image a **single unambiguous role** (identity vs. outfit vs. location vs. style).
+- Avoid contradicting the visual style of a reference image unless you explicitly ask for a style transfer.
+
+---
+
+## 3. Parameter Guidelines
+
+- **Resolution (`resolution`):** `1K`, `2K`, plus `4K` on `kling-image-v3-omni`.
+- **Aspect ratios (`aspect_ratio`):** `1:1`, `16:9`, `9:16`, `4:3`, `3:4`, `3:2`, `2:3`, `21:9`.
+- **Batch size (`n`):** Up to 4 variations per run for fast comparison.
+- **Image → Video synergy:** Outputs from Kling Image 3.0 / Omni make ideal opening frames for **Kling 4.5 Preview** and **Kling 3.0**.

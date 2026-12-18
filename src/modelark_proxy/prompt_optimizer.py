@@ -94,13 +94,13 @@ def _build_messages(
     if target_language == "en":
         lang_instruction = (
             'MANDATORY OUTPUT LANGUAGE: Write the ENTIRE "optimized_prompt" in natural, idiomatic ENGLISH — '
-            "even though the Prompting Guide and the user's draft are written in German! "
+            "even if the user's draft is written in German or another language! "
             "Translate ALL descriptive, visual, composition, camera, lighting, mood, and action instructions into English.\n"
             "   CRITICAL VERBATIM EXCEPTION (NEVER TRANSLATE): Any literal text meant to appear visibly inside the image/video "
             "(signs, posters, headlines, labels, logos, slogans, book covers, UI text) and any spoken dialogue, voiceover, or quoted speech "
             'MUST be preserved VERBATIM in its exact original language and spelling inside straight double quotes ("..."). '
             'Even if the user wrote the on-image text or quote without quotation marks (e.g. "mit der Aufschrift Frischer Kaffee"), '
-            'keep that exact German text untranslated inside double quotes ("Frischer Kaffee"). '
+            'keep that exact original-language text untranslated inside double quotes ("Frischer Kaffee"). '
             'For non-English spoken dialogue in video prompts, explicitly name the spoken language before the quote (e.g. she says in German: "Willkommen in meinem Studio").'
         )
         user_lang_footer = (
@@ -126,7 +126,7 @@ def _build_messages(
         "STRICT RULES:\n"
         f"1. {lang_instruction}\n"
         "2. Preserve the user's core intent, subject, action, mood, and specific details 100%. Do NOT invent unrelated plot twists, new characters, or contradictions.\n"
-        "3. Restructure and clarify the prompt using the target model's recommended anatomy (subject, motion/composition, camera/lens, lighting, atmosphere, audio/continuity where relevant). Remember: the Prompting Guide below is written in German for reference only — do NOT let its language override Rule 1.\n"
+        "3. Restructure and clarify the prompt using the target model's recommended anatomy (subject, motion/composition, camera/lens, lighting, atmosphere, audio/continuity where relevant). Do NOT let the language of the Prompting Guide override Rule 1.\n"
         "4. If references are attached, use the exact reference-addressing syntax recommended in the target model's guide (e.g. Image 1 / Video 1 for HappyWan, @Image1 for Muse Image 2, <<<image_1>>> for Kling Omni).\n"
         "5. Output ONLY a valid JSON object with exactly two string keys:\n"
         '   - "optimized_prompt": the final ready-to-use prompt text in the required language from Rule 1 (no preamble, no markdown headings, no explanations).\n'

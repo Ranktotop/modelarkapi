@@ -1,44 +1,44 @@
 # OpenAI GPT Image 2.6 Prompting Guide
 
-Gilt für die neueste OpenAI-Bildgeneration (nutzt deinen **`OPENAI_API_KEY`** aus *Keys & Konto* oder ENV):
-- **`gpt-image-2.6-sunburst`** (*GPT Image 2.6 Sunburst*) — maximale Präzision, komplexe Layouts, dichte Typografie, technische Diagramme, konsistente Multi-Step-Edits und Markup-gestützte Bearbeitungen.
-- **`gpt-image-2.6-flare`** (*GPT Image 2.6 Flare*) — blitzschnell und alltagstauglich bei sehr hoher visueller Qualität für schnelle Iterationen und Konzepte.
+Applies to the latest OpenAI image generation models (uses `OPENAI_API_KEY`):
+- **`gpt-image-2.6-sunburst`** (*GPT Image 2.6 Sunburst*) — maximum instruction adherence, complex layouts, dense typography, technical diagrams, consistent multi-step edits, and markup-guided editing.
+- **`gpt-image-2.6-flare`** (*GPT Image 2.6 Flare*) — fast, everyday high-quality generation for rapid iteration and concept exploration.
 
 ---
 
-## 1. Stärken von GPT Image 2.6
+## 1. Core Strengths
 
-- **Weltklasse-Typografie & Layouts:** Exakte Wiedergabe selbst längerer Texte, Menüs, UI-Screens, Verpackungen und Infografiken ohne Buchstabensalat.
-- **Native Transparenz (`background: transparent`):** Ideal für Sticker, Logos, Icons, Produkt-Freisteller und Game-/Web-Assets (mit `png` oder `webp`).
-- **Spezialformate (`output_format`):** Neben `png`, `jpeg` und `webp` unterstützt GPT Image 2.6 bei Neugenerierungen auch **`svg`** (skalierbare Vektor-Grafiken/Icons) und **`gif`**!
-- **Präzise Bildbearbeitung (`/v1/images/edits`):** Bis zu 16 Referenzbilder, hohe Instruktionstreue und gezielte regionale Änderungen.
+- **World-class typography & layouts:** Accurate rendering of long text blocks, menus, UI screens, packaging, and infographics without garbled letters.
+- **Native transparency (`background: transparent`):** Ideal for stickers, logos, app icons, product cutouts, and web/game assets (with `png` or `webp`).
+- **Special formats (`output_format`):** In addition to `png`, `jpeg`, and `webp`, GPT Image 2.6 supports **`svg`** (scalable vector graphics/icons) and **`gif`** for new generations.
+- **Precision image editing (`/v1/images/edits`):** Up to 16 reference images, high instruction fidelity, and targeted regional edits.
 
 ---
 
 ## 2. Prompting Best Practices
 
-### Für Fotografie & Szenen
-- Beschreibe Motiv, Lichtführung, Objektiv, Farbpalette und Bildkomposition in präziser Alltagssprache.
-- **Beispiel:**
-  > „Redaktionelles Porträtfoto eines Architekten in einem lichtdurchfluteten Beton-Atelier, er beugt sich über ein detailliertes Holzmodell, weiches Nordfensterlicht, 50-mm-Objektiv, natürliche Hauttöne, realistische Tiefenschärfe, kein künstliches HDR.“
+### Photography & Scenes
+- Describe subject, lighting direction, lens, color palette, and composition in clear, natural English prose.
+- **Example:**
+  > Editorial portrait photograph of an architect in a sunlit concrete studio leaning over a detailed wooden scale model, soft north-window daylight, 50mm lens, natural skin tones, realistic shallow depth of field, no artificial HDR.
 
-### Für Design, Logos & Typografie
-- Setze jeden exakten Text in Anführungszeichen und beschreibe **Layout-Zonen** (oben, Mitte, unten links) und **Stilregeln** (flache Vektor-Ästhetik, feste Farbwerte, Weißraum).
-- **Beispiel (Logo / Transparent / SVG):**
-  > „Minimalistisches geometrisches App-Logo für eine Kaffeerösterei namens ‚NORDKORN‘, klare weiße Linienführung auf transparentem Hintergrund, perfekt zentriert, skalierbarer Flat-Vector-Stil ohne Farbverläufe.“
+### Design, Logos & Typography
+- Put every literal text string in straight double quotes (`"..."`) and explicitly define **layout zones** (top, center, bottom-left) and **style rules** (flat vector aesthetic, exact color palette, whitespace).
+- **Example (Logo / Transparent / SVG):**
+  > Minimalist geometric app logo for a coffee roastery named "NORDKORN", crisp white linework on a transparent background, perfectly centered, scalable flat vector style with no gradients.
 
-### Für Edits & Referenzen
-- Formuliere explizit, was **unverändert** bleiben muss:
-  > „Ändere ausschließlich die Farbe des Sofas im Referenzbild in ein tiefes Petrol-Samt. Behalte Raum, Lichteinfall, Teppich und Kameraperspektive vollständig identisch bei.“
-- **Markup-Edits (Sunburst):** Du kannst ein annotiertes Referenzbild (z. B. mit eingezeichneten Pfeilen/Kreisen) hochladen und im Prompt schreiben: *„Führe die rot markierte Änderung aus und entferne alle Markierungen/Pfeile im Endergebnis.“*
+### Edits & References
+- Explicitly specify what must remain **unchanged**:
+  > Change only the color of the sofa in the reference image to deep petrol velvet. Keep the room, lighting direction, rug, and camera perspective completely identical.
+- **Markup edits (Sunburst):** Upload an annotated reference image (e.g., drawn arrows or circles) and instruct: *"Execute the change marked in red and remove all markup arrows and circles in the final result."*
 
 ---
 
-## 3. Parameter-Empfehlungen
+## 3. Parameter Guidelines
 
 - **`quality`:**
-  - `low` / `medium`: Sehr schnell & günstig für Entwürfe und schnelle Varianten (*Flare*).
-  - `high` / `xhigh` / `max`: Maximale Detail- und Textpräzision für finale Assets (*Sunburst*).
-- **`background`:** `auto` (Standard), `opaque` (geschlossener Hintergrund), `transparent` (Freisteller — nur mit `png` oder `webp`).
-- **`output_format`:** `png` (verlustfrei/Transparenz), `webp` (klein & modern), `jpeg` (Fotos), `svg` (Vektor-Icons/Logos).
-- **Wann Flare vs. Sunburst?** Starte Ideen und schnelle Entwürfe mit **`gpt-image-2.6-flare`** und wechsle für anspruchsvolle Typografie, exakte Edits oder finale Kampagnen-Visuals auf **`gpt-image-2.6-sunburst`**.
+  - `low` / `medium`: Fast and economical for drafts and quick variations (*Flare*).
+  - `high` / `xhigh` / `max`: Maximum fine detail and typography precision for final assets (*Sunburst*).
+- **`background`:** `auto` (default), `opaque`, `transparent` (cutouts — `png` or `webp` only).
+- **`output_format`:** `png` (lossless/transparency), `webp` (compact), `jpeg` (photos), `svg` (vector icons/logos).
+- **Flare vs. Sunburst:** Iterate concepts quickly with **`gpt-image-2.6-flare`**, then switch to **`gpt-image-2.6-sunburst`** for dense typography, precision edits, or final campaign visuals.

@@ -64,6 +64,8 @@ def test_repository_manifest_matches_the_guide_files():
 
     assert listed == {path.name for path in REPO_GUIDES.glob("*.md")}
     assert all(guide.markdown().startswith("# ") for guide in guides.all())
+    assert all(guide.language == "en" for guide in guides.all())
+    assert all(len(guide.markdown()) <= 24_000 for guide in guides.all())
     assert guides.for_model("dreamina-seedance-2-5-260628").id == "seedance_2_5"
     assert guides.for_model("veo-3.1-fast-generate-001").id == "veo_3_1"
 
