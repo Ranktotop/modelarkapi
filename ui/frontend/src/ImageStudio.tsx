@@ -9,11 +9,13 @@ import {
 import { Icon } from "./icons";
 import { ConfirmModal, StatusPill } from "./Modals";
 import { ModelPicker } from "./ModelPicker";
-import type { Job, PromptOptimizerStatus, Reference, StudioModel } from "./types";
+import { estimateImageCost, formatCostCompact, formatCostSummary } from "./pricing";
+import type { Job, PricingFx, PromptOptimizerStatus, Reference, StudioModel } from "./types";
 
 type ImageStudioProps = {
   models: StudioModel[];
   promptOptimizer?: PromptOptimizerStatus;
+  pricingFx?: PricingFx | null;
   onAnimateImage: (imageUrl: string, prompt: string) => void;
   onSelectDetails: (job: Job) => void;
   onSwitchToVideo: () => void;
@@ -31,6 +33,7 @@ const UPCOMING_IMAGE_MODELS = [
 export function ImageStudio({
   models,
   promptOptimizer,
+  pricingFx,
   onAnimateImage,
   onSelectDetails,
   onSwitchToVideo,
@@ -76,6 +79,18 @@ export function ImageStudio({
   const qualityOptions = parameterValues(caps, task, "quality").map(String);
   const backgroundOptions = parameterValues(caps, task, "background").map(String);
   const maxOutputs = caps?.outputs?.max ?? 4;
+
+  const costEstimate = useMemo(
+    () =>
+      estimateImageCost({
+        pricing: selectedModel?.pricing,
+        resolution,
+        quality,
+        batchSize,
+        referenceImageCount: references.length,
+      }),
+    [selectedModel?.pricing, resolution, quality, batchSize, references.length],
+  );
 
   const selectModel = useCallback((id: string) => {
     setModelId(id);
@@ -458,6 +473,7 @@ export function ImageStudio({
                   onSelect={selectModel}
                   variant="pill"
                   disabled={!hasModels}
+                  fx={pricingFx}
                 />
                 <label className="hf-dock-pill select-pill" title="Seitenverhältnis">
                   <Icon name="ratio" />
@@ -580,6 +596,15 @@ export function ImageStudio({
                   </div>
                 </div>
 
+                {costEstimate && (
+                  <span
+                    className="hf-cost-pill dock"
+                    title={`${formatCostSummary(costEstimate, pricingFx)} · ${costEstimate.breakdown.map(b => `${b.label}: ${b.detail}`).join(" + ")}`}
+                  >
+                    {formatCostCompact(costEstimate, pricingFx)}
+                  </span>
+                )}
+
                 <button
                   type="button"
                   className="hf-dock-generate"
@@ -608,7 +633,10 @@ export function ImageStudio({
             quality ? `Qualität: ${quality}` : "",
             background && background !== "auto" ? `BG: ${background}` : "",
             `${batchSize} ${batchSize === 1 ? "Bild" : "Bilder"}`,
+            references.length ? `${references.length} Ref-Bilder` : "",
           ]}
+          estimate={costEstimate}
+          fx={pricingFx}
           onCancel={() => setConfirming(false)}
           onConfirm={() => void generate()}
         />

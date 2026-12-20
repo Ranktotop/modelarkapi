@@ -431,3 +431,22 @@ async def test_retention_settings_admin_override_and_env_fallback(tmp_path: Path
         assert rb["effective_reference_hours"] == 24
         assert app.state.provider_jobs.ttl_seconds == 172_800
         assert app.state.media.ttl_seconds == 86_400
+
+
+def test_vault_providers_include_signup_urls(tmp_path: Path):
+    settings = Settings(
+        vault_db=tmp_path / "vault.db",
+        vault_master_key="m" * 40,
+    )
+    vault = VaultStore(settings)
+    try:
+        admin = vault.bootstrap_admin("admin", "super-secret-password")
+        providers = vault.list_user_providers(admin["id"])
+        assert len(providers) == 6
+        for entry in providers:
+            url = entry.get("signup_url")
+            assert isinstance(url, str) and url.startswith("https://"), (
+                f"Provider {entry['id']} missing valid signup_url: {url!r}"
+            )
+    finally:
+        vault.close()

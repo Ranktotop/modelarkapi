@@ -26,6 +26,7 @@ export type VaultProviderEntry = {
   label: string;
   description: string;
   modalities: string[];
+  signup_url?: string;
   source: "user" | "env" | "none";
   configured: boolean;
   user_configured: boolean;
@@ -71,6 +72,8 @@ export type Reference = {
   real_human?: boolean;
   // Explicit role for the unified API; otherwise the proxy assigns one.
   role?: string;
+  // Measured duration in seconds for video/audio references (used for cost estimation).
+  duration_seconds?: number;
 };
 
 export type ParameterSpec = {
@@ -144,12 +147,65 @@ export type ModelCapabilities = {
   deprecation?: { shutdown_at: string; replacement: string };
 };
 
+export type PricingSource = "live_api" | "live_docs" | "catalog";
+
+export type PricingBillingMode =
+  | "per_second_matrix"
+  | "video_io_seconds"
+  | "video_tokens"
+  | "per_image_matrix"
+  | "per_request";
+
+export type ModelPricing = {
+  unit: "second" | "image" | "request";
+  billing_mode: PricingBillingMode;
+  currency: string;
+  base_rate?: number;
+  base_label?: string;
+  source: PricingSource;
+  source_url?: string;
+  updated_at?: string | null;
+  matched_prefix?: string;
+  notes?: string;
+  video_input_billing?: "none" | "separate_io" | "rate_tier" | "kling_4_total" | "included_in_tokens";
+  rates?: Record<string, number>;
+  output_rates?: Record<string, number>;
+  input_video_rates?: Record<string, number>;
+  fps?: number;
+  token_rates_per_1m?: Record<string, number>;
+  token_rates_per_1m_with_video?: Record<string, number>;
+  image_rates?: Record<string, number>;
+  input_image_rate?: number;
+  free_input_images?: number;
+  request_rate?: number;
+  task_request_rates?: Record<string, number>;
+};
+
+export type PricingFx = {
+  base: string;
+  target: string;
+  rate: number;
+  date?: string | null;
+  source: "live_ecb" | "fallback" | string;
+  updated_at?: string | null;
+};
+
+export type PricingMeta = {
+  fx?: PricingFx;
+  last_sync_at?: string | null;
+  sources?: Record<string, { status: string; source?: string; models?: number; updated_at?: string }>;
+  catalog_models?: number;
+  live_docs_models?: number;
+  live_api_models?: number;
+};
+
 export type StudioModel = {
   id: string;
   label: string;
   capabilities: ModelCapabilities;
   prompt_guide?: string | null;
   virtual?: boolean;
+  pricing?: ModelPricing | null;
 };
 
 export type PromptOptimizerStatus = {
@@ -178,6 +234,8 @@ export type StudioConfig = {
   job_ttl_seconds: number;
   retention?: RetentionSettings;
   prompt_optimizer?: PromptOptimizerStatus;
+  pricing_fx?: PricingFx | null;
+  pricing_meta?: PricingMeta | null;
 };
 
 export type ProviderVideo = {

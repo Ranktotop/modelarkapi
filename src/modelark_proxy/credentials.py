@@ -211,7 +211,12 @@ def kling_check(settings: Settings, http: httpx.AsyncClient) -> Check:
     return check
 
 
-def alibaba_check(settings: Settings, http: httpx.AsyncClient) -> Check:
+def alibaba_check(
+    settings: Settings,
+    http: httpx.AsyncClient,
+    *,
+    on_models: Callable[[Any], Any] | None = None,
+) -> Check:
     timeout = settings.credential_validation_timeout_seconds
 
     async def workspace() -> str | None:
@@ -230,6 +235,11 @@ def alibaba_check(settings: Settings, http: httpx.AsyncClient) -> Check:
         except ValueError:
             body = None
         if response.is_success and isinstance(body, dict) and body.get("success") is not False:
+            if on_models is not None:
+                try:
+                    on_models(body)
+                except Exception:
+                    logger.exception("Failed to ingest Alibaba live pricing from model list")
             return None
         if response.status_code >= 500 or response.status_code == 429:
             raise httpx.HTTPError(f"HTTP {response.status_code}")

@@ -59,6 +59,7 @@ from .mcp_server import MCPHandler
 from .media import REFERENCE_SIZE_LIMITS, MediaStore, UploadTooLarge, upload_chunks
 from .outputs import OutputStore
 from .model_prices import ModelPrices
+from .pricing import LivePricingStore
 from .prompt_guides import PromptGuides
 from .prompt_optimizer import PromptOptimizer, optimizer_status
 from .provider_jobs import ProviderJobStore, purge_expired
@@ -383,6 +384,10 @@ def create_app(
             if settings.google_application_credentials
             else None
         )
+    model_prices = ModelPrices(settings.model_prices_file)
+    live_pricing = LivePricingStore(
+        settings.model_prices_file, cache_path=settings.resolved_pricing_cache
+    )
     credentials = CredentialMonitor(
         {
             "modelark": modelark_check(settings, ark, assets)
@@ -394,7 +399,11 @@ def create_app(
             "kling": kling_check(settings, kling_http)
             if settings.kling_configured
             else None,
-            "alibaba": alibaba_check(settings, alibaba_http)
+            "alibaba": alibaba_check(
+                settings,
+                alibaba_http,
+                on_models=live_pricing.apply_alibaba_live_models,
+            )
             if settings.alibaba_configured
             else None,
             "meta": meta_check(settings, meta_http)
@@ -426,7 +435,6 @@ def create_app(
         retry_max_seconds=settings.asset_transient_retry_max_seconds,
     )
     prompt_guides = PromptGuides(settings.prompt_guides_dir)
-    model_prices = ModelPrices(settings.model_prices_file)
     google_api = httpx.AsyncClient(
         timeout=settings.request_timeout_seconds,
         transport=google_transport,
@@ -846,10 +854,19 @@ def create_app(
                 await asyncio.sleep(interval)
                 await credentials.refresh()
 
+        async def maintain_pricing() -> None:
+            while True:
+                try:
+                    await live_pricing.refresh_all()
+                except Exception:
+                    logger.exception("Background live pricing refresh failed")
+                await asyncio.sleep(settings.pricing_refresh_interval_seconds)
+
         cleanup_task: asyncio.Task[None] | None = None
         webhook_task: asyncio.Task[None] | None = None
         asset_task: asyncio.Task[None] | None = None
         credential_task: asyncio.Task[None] | None = None
+        pricing_task: asyncio.Task[None] | None = None
         try:
             if not any(
                 map(
@@ -872,8 +889,14 @@ def create_app(
             asset_task = asyncio.create_task(maintain_asset_jobs())
             if validate_startup_credentials:
                 credential_task = asyncio.create_task(maintain_credential_state())
+                if settings.live_pricing_enabled:
+                    pricing_task = asyncio.create_task(maintain_pricing())
             yield
         finally:
+            if pricing_task is not None:
+                pricing_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await pricing_task
             if cleanup_task is not None:
                 cleanup_task.cancel()
                 with suppress(asyncio.CancelledError):
@@ -930,6 +953,7 @@ def create_app(
     app.state.job_runner = job_runner
     app.state.webhooks = webhooks
     app.state.vault = vault
+    app.state.live_pricing = live_pricing
 
     @app.middleware("http")
     async def authenticate(request: Request, call_next):
@@ -1127,7 +1151,19 @@ def create_app(
         for model in models:
             guide = prompt_guides.for_model(model["id"])
             model["links"] = {"prompt_guide": guide.summary()["url"] if guide else None}
+            pricing = live_pricing.for_model(model["id"])
+            if pricing is not None:
+                model["pricing"] = pricing
         return models
+
+    @app.get("/v1/pricing")
+    @app.get("/pricing", include_in_schema=False)
+    async def get_pricing_summary() -> dict[str, Any]:
+        return live_pricing.summary()
+
+    @app.post("/v1/pricing/refresh")
+    async def refresh_pricing() -> dict[str, Any]:
+        return await live_pricing.refresh_all()
 
     @app.get("/v1/models")
     @app.get("/models", include_in_schema=False)
@@ -2014,7 +2050,11 @@ def create_app(
             elif provider == "alibaba":
                 if not effective.alibaba_configured:
                     return {"provider": provider, "status": "disabled", "message": "Kein Key hinterlegt"}
-                results = await alibaba_check(effective, alibaba_http)()
+                results = await alibaba_check(
+                    effective,
+                    alibaba_http,
+                    on_models=live_pricing.apply_alibaba_live_models,
+                )()
             elif provider == "meta":
                 if not effective.meta_configured:
                     return {"provider": provider, "status": "disabled", "message": "Kein Key hinterlegt"}

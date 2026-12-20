@@ -562,6 +562,18 @@ export function SettingsWorkspace({ user, onConfigChanged }: SettingsWorkspacePr
                               >
                                 Abbrechen
                               </button>
+                              {entry.signup_url && (
+                                <a
+                                  href={entry.signup_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="hf-btn sm ghost hf-provider-signup-link"
+                                  title={`Bei ${entry.label} registrieren`}
+                                >
+                                  Registrieren
+                                  <Icon name="arrowUpRight" />
+                                </a>
+                              )}
                             </div>
                           </form>
                         ) : (
@@ -584,6 +596,18 @@ export function SettingsWorkspace({ user, onConfigChanged }: SettingsWorkspacePr
                                 <Icon name="refresh" />
                                 {testingProvider === entry.id ? "Prüfe …" : "Verbindung testen"}
                               </button>
+                            )}
+                            {entry.signup_url && (
+                              <a
+                                href={entry.signup_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="hf-btn sm ghost hf-provider-signup-link"
+                                title={`Bei ${entry.label} registrieren`}
+                              >
+                                Registrieren
+                                <Icon name="arrowUpRight" />
+                              </a>
                             )}
                             {entry.user_configured && (
                               <button

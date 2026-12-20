@@ -810,6 +810,7 @@ def create_app(
                 "capabilities": model.get("capabilities", {}),
                 "prompt_guide": _guide_id(model),
                 "virtual": bool(model.get("virtual", False)),
+                "pricing": model.get("pricing"),
             }
             for model in models
             if isinstance(model, dict) and model.get("id")
@@ -823,12 +824,21 @@ def create_app(
                 opt_status = opt_body
         except httpx.HTTPError:
             pass
+        pricing_meta: dict[str, Any] | None = None
+        try:
+            pr_st, pr_body = await proxy_json("GET", "/pricing")
+            if pr_st == 200 and isinstance(pr_body, dict):
+                pricing_meta = pr_body
+        except httpx.HTTPError:
+            pass
         retention = await sync_retention()
         return {
             "models": selectable_models,
             "job_ttl_seconds": retention["effective_job_ttl_seconds"],
             "retention": retention,
             "prompt_optimizer": opt_status,
+            "pricing_fx": (pricing_meta or {}).get("fx"),
+            "pricing_meta": pricing_meta,
         }
 
     @app.post("/api/prompts/optimize")

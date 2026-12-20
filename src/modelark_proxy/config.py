@@ -109,6 +109,9 @@ class Settings(BaseSettings):
     output_dir: Path = Path("./data/outputs")
     prompt_guides_dir: Path = Path("./prompt_guides")
     model_prices_file: Path = Path("./model_prices.yaml")
+    live_pricing_enabled: bool = True
+    pricing_refresh_interval_seconds: int = Field(default=86_400, gt=0)
+    pricing_cache_file: Path | None = None
     # SPEC 9: `strict` rejects unsupported values, `adapt` fits them to the model.
     default_parameter_policy: Literal["strict", "adapt"] = "strict"
     # Kling allows account/costs at most once per second.
@@ -207,6 +210,12 @@ class Settings(BaseSettings):
     @property
     def resolved_vault_db(self) -> Path:
         return self.vault_db or (self.provider_job_db.parent / "vault.db")
+
+    @property
+    def resolved_pricing_cache(self) -> Path:
+        return self.pricing_cache_file or (
+            self.resolved_vault_db.parent / "pricing-cache.json"
+        )
 
     @property
     def model_management_configured(self) -> bool:

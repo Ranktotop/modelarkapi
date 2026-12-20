@@ -78,3 +78,663 @@ prices:
     output_cost_per_image: 0.06
   - model: gpt-image-2.6-flare            # researched (medium quality)
     output_cost_per_image: 0.03
+
+# Detailed pre-flight estimation rules used by the Web Studio UI and /v1/models.
+# Live provider sync (Alibaba API, Kling/Meta/Google/OpenAI/BytePlus official docs)
+# updates numeric rates on top of these verified baselines; if a provider changes its
+# page layout or is unreachable, these curated entries act as a safe fallback.
+estimates:
+  # --- BytePlus ModelArk: Seedance (pixel-token billing) ---
+  - model: dreamina-seedance-2-6-flash
+    unit: second
+    billing_mode: video_tokens
+    base_rate: 0.102
+    base_label: 720p
+    fps: 24
+    video_input_billing: included_in_tokens
+    token_rates_per_1m:
+      720p: 4.70
+      1080p: 4.20
+    token_rates_per_1m_with_video:
+      720p: 2.80
+      1080p: 2.50
+    source_url: https://docs.byteplus.com/en/docs/ModelArk/model-pricing
+
+  - model: dreamina-seedance-2-6
+    unit: second
+    billing_mode: video_tokens
+    base_rate: 0.253
+    base_label: 720p
+    fps: 24
+    video_input_billing: included_in_tokens
+    token_rates_per_1m:
+      720p: 11.70
+      1080p: 12.80
+      4k: 5.20
+    token_rates_per_1m_with_video:
+      720p: 7.00
+      1080p: 7.70
+      4k: 3.20
+    source_url: https://docs.byteplus.com/en/docs/ModelArk/model-pricing
+
+  - model: dreamina-seedance-2-5-flash
+    unit: second
+    billing_mode: video_tokens
+    base_rate: 0.151
+    base_label: 720p
+    fps: 24
+    video_input_billing: included_in_tokens
+    token_rates_per_1m:
+      480p: 7.00
+      720p: 7.00
+    token_rates_per_1m_with_video:
+      480p: 4.30
+      720p: 4.30
+    source_url: https://docs.byteplus.com/en/docs/ModelArk/model-pricing
+
+  - model: dreamina-seedance-2-5
+    unit: second
+    billing_mode: video_tokens
+    base_rate: 0.231
+    base_label: 720p
+    fps: 24
+    video_input_billing: included_in_tokens
+    token_rates_per_1m:
+      480p: 10.70
+      720p: 10.70
+      1080p: 11.70
+      4k: 4.70
+    token_rates_per_1m_with_video:
+      480p: 6.40
+      720p: 6.40
+      1080p: 7.00
+      4k: 2.90
+    source_url: https://docs.byteplus.com/en/docs/ModelArk/model-pricing
+
+  - model: dreamina-seedance-2-0-mini
+    unit: second
+    billing_mode: video_tokens
+    base_rate: 0.076
+    base_label: 720p
+    fps: 24
+    video_input_billing: included_in_tokens
+    token_rates_per_1m:
+      480p: 3.50
+      720p: 3.50
+    token_rates_per_1m_with_video:
+      480p: 2.10
+      720p: 2.10
+    source_url: https://docs.byteplus.com/en/docs/ModelArk/model-pricing
+
+  - model: dreamina-seedance-2-0-fast
+    unit: second
+    billing_mode: video_tokens
+    base_rate: 0.121
+    base_label: 720p
+    fps: 24
+    video_input_billing: included_in_tokens
+    token_rates_per_1m:
+      480p: 5.60
+      720p: 5.60
+    token_rates_per_1m_with_video:
+      480p: 3.30
+      720p: 3.30
+    source_url: https://docs.byteplus.com/en/docs/ModelArk/model-pricing
+
+  - model: dreamina-seedance-2-0
+    unit: second
+    billing_mode: video_tokens
+    base_rate: 0.151
+    base_label: 720p
+    fps: 24
+    video_input_billing: included_in_tokens
+    token_rates_per_1m:
+      480p: 7.00
+      720p: 7.00
+      1080p: 7.70
+      4k: 4.00
+    token_rates_per_1m_with_video:
+      480p: 4.30
+      720p: 4.30
+      1080p: 4.70
+      4k: 2.40
+    source_url: https://docs.byteplus.com/en/docs/ModelArk/model-pricing
+
+  - model: seedance-1-0-pro-fast
+    unit: second
+    billing_mode: video_tokens
+    base_rate: 0.022
+    base_label: 720p
+    fps: 24
+    video_input_billing: none
+    token_rates_per_1m:
+      480p: 1.00
+      720p: 1.00
+    source_url: https://docs.byteplus.com/en/docs/ModelArk/model-pricing
+
+  - model: seedance-1-0-pro
+    unit: second
+    billing_mode: video_tokens
+    base_rate: 0.054
+    base_label: 720p
+    fps: 24
+    video_input_billing: none
+    token_rates_per_1m:
+      480p: 2.50
+      720p: 2.50
+    source_url: https://docs.byteplus.com/en/docs/ModelArk/model-pricing
+
+  # --- BytePlus ModelArk: Seedream (image) ---
+  - model: dola-seedream-5-5
+    unit: image
+    billing_mode: per_image_matrix
+    base_rate: 0.035
+    base_label: 2K
+    image_rates:
+      1k: 0.020
+      2k: 0.035
+      4k: 0.079
+      default: 0.035
+    input_image_rate: 0.008
+    source_url: https://docs.byteplus.com/en/docs/ModelArk/model-pricing
+
+  - model: dola-seedream-5-0-pro
+    unit: image
+    billing_mode: per_image_matrix
+    base_rate: 0.045
+    base_label: 1K
+    image_rates:
+      1k: 0.045
+      2k: 0.090
+      4k: 0.090
+      default: 0.045
+    input_image_rate: 0.003
+    free_input_images: 1
+    source_url: https://docs.byteplus.com/en/docs/ModelArk/model-pricing
+
+  - model: dola-seedream-5-0-flash
+    unit: image
+    billing_mode: per_image_matrix
+    base_rate: 0.018
+    image_rates:
+      default: 0.018
+    source_url: https://docs.byteplus.com/en/docs/ModelArk/model-pricing
+
+  - model: seedream-5-0-lite
+    unit: image
+    billing_mode: per_image_matrix
+    base_rate: 0.035
+    image_rates:
+      default: 0.035
+    source_url: https://docs.byteplus.com/en/docs/ModelArk/model-pricing
+
+  - model: seedream-4-5
+    unit: image
+    billing_mode: per_image_matrix
+    base_rate: 0.040
+    image_rates:
+      default: 0.040
+    source_url: https://docs.byteplus.com/en/docs/ModelArk/model-pricing
+
+  # --- Google: Veo 3.1 & Gemini Omni (video) ---
+  - model: veo-3.1-generate
+    unit: second
+    billing_mode: per_second_matrix
+    base_rate: 0.40
+    base_label: 720p/1080p Audio
+    rates:
+      720p:audio: 0.40
+      1080p:audio: 0.40
+      4k:audio: 0.60
+      720p:no_audio: 0.20
+      1080p:no_audio: 0.20
+      4k:no_audio: 0.40
+      720p: 0.40
+      1080p: 0.40
+      4k: 0.60
+      default: 0.40
+    source_url: https://ai.google.dev/gemini-api/docs/pricing
+
+  - model: veo-3.1-fast-generate
+    unit: second
+    billing_mode: per_second_matrix
+    base_rate: 0.15
+    base_label: 720p/1080p Audio
+    rates:
+      720p:audio: 0.15
+      1080p:audio: 0.15
+      4k:audio: 0.35
+      720p:no_audio: 0.10
+      1080p:no_audio: 0.10
+      4k:no_audio: 0.30
+      720p: 0.15
+      1080p: 0.15
+      4k: 0.35
+      default: 0.15
+    source_url: https://ai.google.dev/gemini-api/docs/pricing
+
+  - model: veo-3.1-lite-generate
+    unit: second
+    billing_mode: per_second_matrix
+    base_rate: 0.05
+    base_label: 720p
+    rates:
+      720p: 0.05
+      1080p: 0.08
+      default: 0.05
+    source_url: https://ai.google.dev/gemini-api/docs/pricing
+
+  - model: gemini-omni-1.2-flash
+    unit: second
+    billing_mode: per_second_matrix
+    base_rate: 0.07
+    base_label: 720p
+    rates:
+      360p: 0.023
+      480p: 0.045
+      720p: 0.070
+      1080p: 0.104
+      4k: 0.209
+      default: 0.070
+    source_url: https://ai.google.dev/gemini-api/docs/pricing
+
+  - model: gemini-omni-1.1-flash
+    unit: second
+    billing_mode: per_second_matrix
+    base_rate: 0.07
+    base_label: 720p
+    rates:
+      360p: 0.023
+      480p: 0.045
+      720p: 0.070
+      1080p: 0.104
+      4k: 0.209
+      default: 0.070
+    source_url: https://ai.google.dev/gemini-api/docs/pricing
+
+  - model: gemini-omni-flash
+    unit: second
+    billing_mode: per_second_matrix
+    base_rate: 0.07
+    base_label: 720p
+    rates:
+      360p: 0.023
+      480p: 0.045
+      720p: 0.070
+      1080p: 0.104
+      4k: 0.209
+      default: 0.070
+    source_url: https://ai.google.dev/gemini-api/docs/pricing
+
+  # --- Google: Nano Banana & Gemini Image ---
+  - model: gemini-nano-banana-3
+    unit: image
+    billing_mode: per_image_matrix
+    base_rate: 0.0336
+    base_label: 1K
+    image_rates:
+      1k: 0.0336
+      2k: 0.0504
+      4k: 0.1130
+      8k: 0.3402
+      default: 0.0336
+    input_image_rate: 0.00084
+    source_url: https://ai.google.dev/gemini-api/docs/pricing
+
+  - model: gemini-nano-banana-2.1
+    unit: image
+    billing_mode: per_image_matrix
+    base_rate: 0.0336
+    base_label: 1K
+    image_rates:
+      1k: 0.0336
+      2k: 0.0504
+      4k: 0.1130
+      default: 0.0336
+    input_image_rate: 0.00084
+    source_url: https://ai.google.dev/gemini-api/docs/pricing
+
+  - model: gemini-3-pro-image
+    unit: image
+    billing_mode: per_image_matrix
+    base_rate: 0.134
+    base_label: 1K/2K
+    image_rates:
+      1k: 0.134
+      2k: 0.134
+      4k: 0.240
+      default: 0.134
+    input_image_rate: 0.0011
+    source_url: https://ai.google.dev/gemini-api/docs/pricing
+
+  - model: gemini-3.1-flash-lite-image
+    unit: image
+    billing_mode: per_image_matrix
+    base_rate: 0.0336
+    base_label: 1K
+    image_rates:
+      1k: 0.0336
+      2k: 0.0504
+      default: 0.0336
+    input_image_rate: 0.00014
+    source_url: https://ai.google.dev/gemini-api/docs/pricing
+
+  # --- Kling AI: Video & Tools ---
+  - model: kling-4.5-preview
+    unit: second
+    billing_mode: per_second_matrix
+    base_rate: 0.197
+    base_label: 1080p
+    rates:
+      480p: 0.049
+      1080p: 0.197
+      1080p:draft_upgrade: 0.197
+      default: 0.197
+    notes: "Aktionspreis (Listenpreis: 480p $0,066/s · 1080p $0,246/s)"
+    source_url: https://kling.ai/document-api/pricing/base/video
+
+  - model: kling-4.0-flash
+    unit: second
+    billing_mode: per_second_matrix
+    base_rate: 0.094
+    base_label: 720p
+    video_input_billing: kling_4_total
+    rates:
+      720p: 0.094
+      720p:video_input: 0.063
+      default: 0.094
+    source_url: https://kling.ai/document-api/pricing/base/video
+
+  - model: kling-4.0
+    unit: second
+    billing_mode: per_second_matrix
+    base_rate: 0.157
+    base_label: 720p
+    video_input_billing: kling_4_total
+    rates:
+      720p: 0.157
+      1080p: 0.235
+      4k: 0.549
+      720p:video_input: 0.094
+      1080p:video_input: 0.141
+      4k:video_input: 0.329
+      default: 0.157
+    source_url: https://kling.ai/document-api/pricing/base/video
+
+  - model: kling-3.0-turbo
+    unit: second
+    billing_mode: per_second_matrix
+    base_rate: 0.112
+    base_label: 720p
+    rates:
+      720p: 0.112
+      1080p: 0.140
+      default: 0.112
+    source_url: https://kling.ai/document-api/pricing/base/video
+
+  - model: kling-3.0-omni
+    unit: second
+    billing_mode: per_second_matrix
+    base_rate: 0.084
+    base_label: 720p
+    video_input_billing: rate_tier
+    rates:
+      720p:no_audio: 0.084
+      1080p:no_audio: 0.112
+      4k:no_audio: 0.420
+      720p:audio: 0.112
+      1080p:audio: 0.140
+      4k:audio: 0.420
+      720p:video_input: 0.126
+      1080p:video_input: 0.168
+      4k:video_input: 0.420
+      720p: 0.084
+      1080p: 0.112
+      4k: 0.420
+      default: 0.084
+    source_url: https://kling.ai/document-api/pricing/base/video
+
+  - model: kling-3.0
+    unit: second
+    billing_mode: per_second_matrix
+    base_rate: 0.084
+    base_label: 720p
+    rates:
+      720p:no_audio: 0.084
+      1080p:no_audio: 0.112
+      4k:no_audio: 0.420
+      720p:audio: 0.126
+      1080p:audio: 0.168
+      4k:audio: 0.420
+      720p:motion_control: 0.126
+      1080p:motion_control: 0.168
+      720p: 0.084
+      1080p: 0.112
+      4k: 0.420
+      default: 0.084
+    source_url: https://kling.ai/document-api/pricing/base/video
+
+  - model: kling-o1
+    unit: second
+    billing_mode: per_second_matrix
+    base_rate: 0.084
+    base_label: 720p
+    video_input_billing: rate_tier
+    rates:
+      720p: 0.084
+      1080p: 0.112
+      720p:video_input: 0.126
+      1080p:video_input: 0.168
+      default: 0.084
+    source_url: https://kling.ai/document-api/pricing/base/video
+
+  - model: kling-2.6
+    unit: second
+    billing_mode: per_second_matrix
+    base_rate: 0.042
+    base_label: 720p
+    rates:
+      720p:no_audio: 0.042
+      1080p:no_audio: 0.070
+      1080p:audio: 0.140
+      720p:audio: 0.140
+      720p:motion_control: 0.070
+      1080p:motion_control: 0.112
+      720p: 0.042
+      1080p: 0.070
+      default: 0.042
+    source_url: https://kling.ai/document-api/pricing/base/video
+
+  - model: kling-2.5-turbo
+    unit: second
+    billing_mode: per_second_matrix
+    base_rate: 0.042
+    base_label: 720p
+    rates:
+      720p: 0.042
+      1080p: 0.070
+      default: 0.042
+    source_url: https://kling.ai/document-api/pricing/base/video
+
+  - model: kling-avatar
+    unit: second
+    billing_mode: per_second_matrix
+    base_rate: 0.056
+    base_label: 720p
+    rates:
+      720p: 0.056
+      1080p: 0.112
+      default: 0.056
+    source_url: https://kling.ai/document-api/pricing/base/video
+
+  - model: kling-lip-sync
+    unit: second
+    billing_mode: per_second_matrix
+    base_rate: 0.014
+    base_label: pro Sekunde
+    rates:
+      720p: 0.014
+      default: 0.014
+    source_url: https://kling.ai/document-api/pricing/base/video
+
+  - model: kling-multi-elements
+    unit: second
+    billing_mode: per_second_matrix
+    base_rate: 0.084
+    base_label: 720p
+    rates:
+      720p: 0.084
+      1080p: 0.140
+      default: 0.084
+    source_url: https://kling.ai/document-api/pricing/base/video
+
+  - model: kling-video-to-audio
+    unit: request
+    billing_mode: per_request
+    base_rate: 0.035
+    request_rate: 0.035
+    source_url: https://kling.ai/document-api/pricing/base/video
+
+  - model: kling-effects
+    unit: request
+    billing_mode: per_request
+    base_rate: 0.070
+    request_rate: 0.070
+    source_url: https://kling.ai/document-api/pricing/base/video
+
+  - model: kling-commerce
+    unit: request
+    billing_mode: per_request
+    base_rate: 0.28
+    request_rate: 0.28
+    task_request_rates:
+      commerce_talking_agent: 0.28
+      commerce_goods_studio: 0.42
+      commerce_apparel: 0.28
+    source_url: https://kling.ai/document-api/pricing/base/video
+
+  # --- Kling AI: Image ---
+  - model: kling-image-v3-omni
+    unit: image
+    billing_mode: per_image_matrix
+    base_rate: 0.028
+    base_label: 1K/2K
+    image_rates:
+      1k: 0.028
+      2k: 0.028
+      4k: 0.056
+      default: 0.028
+    source_url: https://kling.ai/document-api/pricing/base/image
+
+  - model: kling-image-v3
+    unit: image
+    billing_mode: per_image_matrix
+    base_rate: 0.028
+    base_label: 1K/2K
+    image_rates:
+      1k: 0.028
+      2k: 0.028
+      default: 0.028
+    source_url: https://kling.ai/document-api/pricing/base/image
+
+  - model: kling-image-o1
+    unit: image
+    billing_mode: per_image_matrix
+    base_rate: 0.028
+    base_label: 1K/2K
+    image_rates:
+      1k: 0.028
+      2k: 0.028
+      default: 0.028
+    source_url: https://kling.ai/document-api/pricing/base/image
+
+  # --- Alibaba Cloud Model Studio: HappyWan (video_io_seconds, live-API-overridden) ---
+  - model: happywan-prime
+    unit: second
+    billing_mode: video_io_seconds
+    base_rate: 0.127199
+    base_label: 720p
+    video_input_billing: separate_io
+    output_rates:
+      480p: 0.063600
+      720p: 0.127199
+      1080p: 0.254399
+    input_video_rates:
+      480p: 0.038160
+      720p: 0.076319
+      1080p: 0.152639
+    source_url: https://modelstudio.console.alibabacloud.com/
+
+  - model: happywan
+    unit: second
+    billing_mode: video_io_seconds
+    base_rate: 0.082513
+    base_label: 720p
+    video_input_billing: separate_io
+    output_rates:
+      480p: 0.041256
+      720p: 0.082513
+      1080p: 0.165025
+    input_video_rates:
+      480p: 0.041256
+      720p: 0.082513
+      1080p: 0.165025
+    source_url: https://modelstudio.console.alibabacloud.com/
+
+  # --- Meta AI: Muse Video 2 & Muse Image 2 ---
+  - model: muse-video-2.0
+    unit: second
+    billing_mode: video_io_seconds
+    base_rate: 0.08
+    base_label: 720p
+    video_input_billing: separate_io
+    output_rates:
+      720p: 0.08
+      default: 0.08
+    input_video_rates:
+      720p: 0.08
+      default: 0.08
+    source_url: https://dev.meta.ai/docs/pricing-rate-limits
+
+  - model: muse-image-2.0
+    unit: image
+    billing_mode: per_image_matrix
+    base_rate: 0.01
+    image_rates:
+      default: 0.01
+    source_url: https://dev.meta.ai/docs/pricing-rate-limits
+
+  # --- OpenAI: GPT Image 2.6 ---
+  - model: gpt-image-2.6-sunburst
+    unit: image
+    billing_mode: per_image_matrix
+    base_rate: 0.045
+    base_label: medium
+    image_rates:
+      low: 0.012
+      medium: 0.045
+      high: 0.170
+      xhigh: 0.250
+      max: 0.340
+      default: 0.045
+    input_image_rate: 0.004
+    token_output_rate_per_1m: 30.0
+    token_input_image_rate_per_1m: 8.0
+    source_url: https://developers.openai.com/api/docs/pricing
+
+  - model: gpt-image-2.6-flare
+    unit: image
+    billing_mode: per_image_matrix
+    base_rate: 0.030
+    base_label: medium
+    image_rates:
+      low: 0.008
+      medium: 0.030
+      high: 0.110
+      xhigh: 0.170
+      max: 0.240
+      default: 0.030
+    input_image_rate: 0.004
+    token_output_rate_per_1m: 30.0
+    token_input_image_rate_per_1m: 8.0
+    source_url: https://developers.openai.com/api/docs/pricing

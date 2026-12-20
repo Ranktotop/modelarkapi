@@ -57,6 +57,7 @@ class ProviderSpec:
     description: str
     modalities: tuple[str, ...]
     fields: tuple[ProviderFieldSpec, ...]
+    signup_url: str = ""
 
 
 PROVIDER_SPECS: dict[str, ProviderSpec] = {
@@ -65,6 +66,7 @@ PROVIDER_SPECS: dict[str, ProviderSpec] = {
         label="BytePlus ModelArk",
         description="Ein Zugang für Seedance (Video) und Seedream (Bild).",
         modalities=("video", "image"),
+        signup_url="https://console.byteplus.com/auth/signup/",
         fields=(
             ProviderFieldSpec(
                 name="ark_api_key",
@@ -98,6 +100,7 @@ PROVIDER_SPECS: dict[str, ProviderSpec] = {
         label="Google Gemini & Vertex AI",
         description="Ein Zugang für Veo 3.1, Gemini Omni und Nano Banana (Bild).",
         modalities=("video", "image"),
+        signup_url="https://aistudio.google.com/apikey",
         fields=(
             ProviderFieldSpec(
                 name="gemini_api_key",
@@ -153,6 +156,7 @@ PROVIDER_SPECS: dict[str, ProviderSpec] = {
         label="Kling AI",
         description="Ein Zugang für Kling Video (inkl. 4.5 Preview & Tools) und Kling Image.",
         modalities=("video", "image"),
+        signup_url="https://kling.ai/dev",
         fields=(
             ProviderFieldSpec(
                 name="kling_api_key",
@@ -175,6 +179,7 @@ PROVIDER_SPECS: dict[str, ProviderSpec] = {
         label="Alibaba Cloud Model Studio",
         description="Direkter Zugang für HappyWan & HappyWan Prime.",
         modalities=("video",),
+        signup_url="https://account.alibabacloud.com/register/intl_register.htm",
         fields=(
             ProviderFieldSpec(
                 name="alibaba_api_key",
@@ -204,6 +209,7 @@ PROVIDER_SPECS: dict[str, ProviderSpec] = {
         label="Meta AI",
         description="Ein Zugang für Muse Video 2 und Muse Image 2.",
         modalities=("video", "image"),
+        signup_url="https://dev.meta.ai/",
         fields=(
             ProviderFieldSpec(
                 name="meta_api_key",
@@ -226,6 +232,7 @@ PROVIDER_SPECS: dict[str, ProviderSpec] = {
         label="OpenAI",
         description="Ein Zugang für GPT Image 2.6 (Bild) und KI-Prompt-Optimierung (gpt-6-luna).",
         modalities=("image",),
+        signup_url="https://platform.openai.com/signup",
         fields=(
             ProviderFieldSpec(
                 name="openai_api_key",
@@ -807,6 +814,7 @@ class VaultStore:
                     "label": spec.label,
                     "description": spec.description,
                     "modalities": list(spec.modalities),
+                    "signup_url": spec.signup_url,
                     "source": source,
                     "configured": source != "none",
                     "user_configured": row is not None,

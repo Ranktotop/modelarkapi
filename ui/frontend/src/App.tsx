@@ -36,6 +36,12 @@ import {
   StatusPill,
 } from "./Modals";
 import { ModelPicker } from "./ModelPicker";
+import {
+  estimateVideoCost,
+  formatCostCompact,
+  formatCostSummary,
+  readVideoFileDuration,
+} from "./pricing";
 import { usePwaInstall } from "./pwa";
 import { SettingsWorkspace } from "./SettingsWorkspace";
 import { EMPTY_EXTRAS, TASK_MODES, TaskFields, taskError, taskPayload } from "./TaskFields";
@@ -420,14 +426,23 @@ function Studio({
   }, [model, videoModels]);
 
   async function uploadFiles(files: FileList | File[]) {
-    if (!files.length) return;
+    const fileArray = Array.from(files);
+    if (!fileArray.length) return;
     setUploading(true);
     setError("");
     const form = new FormData();
-    Array.from(files).forEach(file => form.append("files", file));
+    fileArray.forEach(file => form.append("files", file));
     try {
-      const response = await api<{ data: Reference[] }>("/api/references", { method: "POST", body: form });
-      setReferences(current => [...current, ...response.data]);
+      const [response, durations] = await Promise.all([
+        api<{ data: Reference[] }>("/api/references", { method: "POST", body: form }),
+        Promise.all(fileArray.map(file => readVideoFileDuration(file))),
+      ]);
+      const enriched = response.data.map((item, idx) =>
+        item.kind === "video" && durations[idx]
+          ? { ...item, duration_seconds: durations[idx] }
+          : item,
+      );
+      setReferences(current => [...current, ...enriched]);
       if (mode === "text") {
         const preferred = availableModes(capabilities, MODES).find(item =>
           ["multimodal", "first_frame", "first_last"].includes(item.id),
@@ -805,6 +820,91 @@ function Studio({
 
   const audioSupported = feature(capabilities, "generate_audio") && hasParameter(capabilities, task, "generate_audio");
 
+  const videoCostEstimate = useMemo(() => {
+    if (!selectedModel?.pricing) return null;
+    const includeReferences = mode !== "text";
+
+    // Resolve effective output duration (Multi-Shot sum, Draft upgrade source duration, or Auto range)
+    let estimatedDuration = effectiveDuration;
+    if (isDraftUpgrade && draftTaskId) {
+      const draftJob = jobs.find(j => j.id === draftTaskId);
+      const rawSec = draftJob?.provider?.outputs?.[0]?.seconds ?? draftJob?.request?.duration;
+      const parsedSec = Number(rawSec);
+      estimatedDuration = Number.isFinite(parsedSec) && parsedSec > 0 ? parsedSec : 5;
+    } else if (task === "multi_shot" && extras.shotMode === "customize") {
+      const shotSum = extras.shots.reduce((sum, s) => sum + (s.prompt.trim() ? s.seconds : 0), 0);
+      if (shotSum > 0) estimatedDuration = shotSum;
+    }
+
+    const positiveDurations = durationOptions.filter(v => v > 0);
+    const autoDurationRange: [number, number] | undefined = durationRange
+      ? [durationRange.min, Math.min(durationRange.max, 15)]
+      : positiveDurations.length >= 2
+        ? [Math.min(...positiveDurations), Math.min(Math.max(...positiveDurations), 15)]
+        : [4, 10];
+
+    // Collect known & unknown video reference durations (uploads + continuation job)
+    const inputVideoDurations: number[] = [];
+    let unknownVideoInputCount = 0;
+    if (includeReferences) {
+      for (const ref of references) {
+        if (ref.kind !== "video") continue;
+        if (ref.duration_seconds && ref.duration_seconds > 0) {
+          inputVideoDurations.push(ref.duration_seconds);
+        } else {
+          unknownVideoInputCount += 1;
+        }
+      }
+      if (mode === "extend" && continuationTaskId) {
+        const srcJob = jobs.find(j => j.id === continuationTaskId);
+        const rawSec = srcJob?.provider?.outputs?.[0]?.seconds ?? srcJob?.request?.duration;
+        const parsedSec = Number(rawSec);
+        if (Number.isFinite(parsedSec) && parsedSec > 0) {
+          inputVideoDurations.push(parsedSec);
+        } else {
+          unknownVideoInputCount += 1;
+        }
+      }
+    }
+
+    return estimateVideoCost({
+      pricing: selectedModel.pricing,
+      duration: estimatedDuration,
+      autoDurationRange,
+      resolution: isDraftUpgrade ? "1080p" : resolution,
+      aspectRatio: effectiveRatio,
+      generateAudio,
+      audioSupported,
+      task,
+      count: extras.n || 1,
+      isDraftUpgrade,
+      inputVideoDurations,
+      unknownVideoInputCount,
+      referenceImageCount: includeReferences
+        ? references.filter(item => item.kind === "image").length
+        : 0,
+    });
+  }, [
+    selectedModel?.pricing,
+    mode,
+    effectiveDuration,
+    isDraftUpgrade,
+    draftTaskId,
+    jobs,
+    task,
+    extras.shotMode,
+    extras.shots,
+    extras.n,
+    durationOptions,
+    durationRange,
+    references,
+    continuationTaskId,
+    resolution,
+    effectiveRatio,
+    generateAudio,
+    audioSupported,
+  ]);
+
   return (
     <div className="hf-shell">
       {/* Persistent Higgsfield-style top navigation bar */}
@@ -987,6 +1087,7 @@ function Studio({
                   onSelect={selectModel}
                   variant="card"
                   disabled={!videoModels.length}
+                  fx={config.pricing_fx}
                 />
                 {!videoModels.length && (
                   <button
@@ -1418,6 +1519,14 @@ function Studio({
                     {audioSupported ? (generateAudio ? " · Audio" : " · Stumm") : ""}
                   </span>
                 )}
+                {videoCostEstimate && (
+                  <span
+                    className="hf-cost-pill"
+                    title={`${formatCostSummary(videoCostEstimate, config.pricing_fx)} · ${videoCostEstimate.breakdown.map(b => `${b.label}: ${b.detail}`).join(" + ")}`}
+                  >
+                    {formatCostCompact(videoCostEstimate, config.pricing_fx)}
+                  </span>
+                )}
               </div>
               <button
                 type="button"
@@ -1718,6 +1827,7 @@ function Studio({
           <ImageStudio
             models={imageModels}
             promptOptimizer={config.prompt_optimizer}
+            pricingFx={config.pricing_fx}
             onAnimateImage={(url, srcPrompt) => void animateImage(url, srcPrompt)}
             onSelectDetails={job => setDetailsJob(job)}
             onSwitchToVideo={() => setWorkspace("video")}
@@ -1827,6 +1937,8 @@ function Studio({
                 allKinds.length ? `${allKinds.length} Referenzen` : "",
               ]
           }
+          estimate={videoCostEstimate}
+          fx={config.pricing_fx}
           onCancel={() => setConfirming(false)}
           onConfirm={() => void generate()}
         />

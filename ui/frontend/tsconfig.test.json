@@ -5,5 +5,5 @@
     "outDir": ".test-build",
     "rootDir": "src"
   },
-  "include": ["src/capabilities.ts"]
+  "include": ["src/capabilities.ts", "src/pricing.ts"]
 }

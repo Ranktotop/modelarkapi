@@ -2,7 +2,14 @@ import { useRef, useState } from "react";
 import type { JSX } from "react";
 import { billingParty, providerLabel } from "./capabilities";
 import { Icon } from "./icons";
-import type { Job, MediaKind, ModelCapabilities, StudioConfig } from "./types";
+import {
+  formatCostSummary,
+  formatEur,
+  formatUsd,
+  sourceBadgeLabel,
+} from "./pricing";
+import type { CostEstimate } from "./pricing";
+import type { Job, MediaKind, ModelCapabilities, PricingFx, StudioConfig } from "./types";
 
 const ROLE_LABELS: Record<string, string> = {
   first_frame: "Startbild",
@@ -222,12 +229,16 @@ export function ConfirmModal({
   title = "Generierung jetzt starten?",
   capabilities,
   specs,
+  estimate,
+  fx,
   onCancel,
   onConfirm,
 }: {
   title?: string;
   capabilities: ModelCapabilities | undefined;
   specs: string[];
+  estimate?: CostEstimate | null;
+  fx?: PricingFx | null;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -253,6 +264,64 @@ export function ConfirmModal({
             <span key={`${spec}-${index}`} className="hf-spec-chip large">{spec}</span>
           ))}
         </div>
+        {estimate ? (
+          <div className="hf-confirm-cost-card">
+            <div className="hf-confirm-cost-head">
+              <div>
+                <span className="hf-confirm-cost-label">Geschätzte Kosten</span>
+                <strong className="hf-confirm-cost-value">
+                  {formatCostSummary(estimate, fx)}
+                </strong>
+              </div>
+              <span
+                className={`hf-pricing-source source-${estimate.source}`}
+                title={
+                  estimate.updatedAt
+                    ? `Stand: ${new Date(estimate.updatedAt).toLocaleString("de-DE")}`
+                    : "Katalog-Richtpreis"
+                }
+              >
+                {sourceBadgeLabel(estimate.source)}
+              </span>
+            </div>
+            {estimate.breakdown.length > 0 && (
+              <div className="hf-confirm-cost-breakdown">
+                {estimate.breakdown.map((row, idx) => (
+                  <div className="hf-confirm-cost-row" key={`${row.label}-${idx}`}>
+                    <span>
+                      {row.label}
+                      <small>{row.detail}</small>
+                    </span>
+                    <strong>
+                      {row.usd !== null
+                        ? row.maxUsd && Math.abs(row.maxUsd - row.usd) > 0.0005
+                          ? `${formatUsd(row.usd)}–${formatUsd(row.maxUsd)}`
+                          : formatUsd(row.usd)
+                        : "—"}
+                    </strong>
+                  </div>
+                ))}
+              </div>
+            )}
+            {estimate.caveats.length > 0 && (
+              <ul className="hf-confirm-cost-caveats">
+                {estimate.caveats.map((note, idx) => (
+                  <li key={idx}>{note}</li>
+                ))}
+              </ul>
+            )}
+            <p className="hf-confirm-cost-disclaimer">
+              Unverbindliche Schätzung
+              {fx ? ` (1 USD ≈ ${formatEur(1, fx)})` : ""} · maßgeblich ist die Abrechnung beim Anbieter.
+            </p>
+          </div>
+        ) : (
+          <div className="hf-confirm-cost-card empty">
+            <p className="hf-confirm-cost-disclaimer">
+              Für dieses Modell ist derzeit kein Richtpreis hinterlegt.
+            </p>
+          </div>
+        )}
         <div className="hf-modal-actions">
           <button type="button" className="hf-btn ghost" onClick={onCancel}>
             Abbrechen

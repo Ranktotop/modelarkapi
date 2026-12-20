@@ -41,3 +41,18 @@
   generations or versions are found, and update `tasks/model_catalog_check.yaml`
   in the same commit so subsequent sessions know when the catalog was last
   verified.
+
+## Pre-redeploy pricing freshness check
+
+- Before every build/redeploy, check `last_price_checked_at` in
+  `tasks/model_catalog_check.yaml`.
+- If `last_price_checked_at` is **not today's date (`YYYY-MM-DD`)** (i.e. prices
+  have not yet been verified on the same day), run a free, read-only live
+  pricing check across all configured providers via
+  `LivePricingStore.refresh_all()` (official provider Markdown pricing docs,
+  Alibaba live model pricing API where configured, and ECB USD/EUR FX rate).
+- If any provider baseline rates or formulas changed, update
+  `model_prices.yaml` (keeping LiteLLM's `prices:` section valid and updating
+  `estimates:`), verify `pytest tests/test_pricing.py` and `npm test`, and
+  update `last_price_checked_at` to today's date in the same commit before
+  building and redeploying.

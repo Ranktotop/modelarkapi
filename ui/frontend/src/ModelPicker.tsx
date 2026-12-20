@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { groupModels, modelSummaryBadges, providerLabel, providerOf } from "./capabilities";
 import { Icon, ProviderMark } from "./icons";
-import type { StudioModel } from "./types";
+import { formatModelPickerRate } from "./pricing";
+import type { PricingFx, StudioModel } from "./types";
 
 type ModelPickerProps = {
   models: StudioModel[];
@@ -12,6 +13,7 @@ type ModelPickerProps = {
   disabled?: boolean;
   onOpenGuide?: () => void;
   hasGuide?: boolean;
+  fx?: PricingFx | null;
 };
 
 export function ModelPicker({
@@ -22,6 +24,7 @@ export function ModelPicker({
   disabled = false,
   onOpenGuide,
   hasGuide = false,
+  fx,
 }: ModelPickerProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -231,6 +234,7 @@ export function ModelPicker({
                     {group.models.map(option => {
                       const active = option.id === selectedId;
                       const badges = modelSummaryBadges(option.capabilities);
+                      const priceBadge = formatModelPickerRate(option.pricing, fx);
                       return (
                         <button
                           type="button"
@@ -246,6 +250,11 @@ export function ModelPicker({
                                 <span key={tag} className={`hf-badge status-${tag.toLowerCase()}`}>{tag}</span>
                               ))}
                               {option.virtual && <span className="hf-badge status-tool">TOOL</span>}
+                              {priceBadge && (
+                                <span className="hf-model-price-chip" title={priceBadge.title}>
+                                  {priceBadge.chip}
+                                </span>
+                              )}
                             </div>
                             {badges.specs.length > 0 && (
                               <div className="hf-badge-row">
