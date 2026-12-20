@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  allowedReferenceKinds,
   availableModes,
   nativeField,
   billingParty,
@@ -14,6 +15,9 @@ import {
   modelSummaryBadges,
   parameterRange,
   promptRequired,
+  referenceAcceptAttr,
+  referenceAllowsMultiple,
+  referenceDropzoneLabel,
   resultVariants,
   rolesFor,
   supportsModality,
@@ -289,4 +293,59 @@ test("modelSummaryBadges and canUpgradeDraft expose preview, draft, and spec pil
   assert.equal(canUpgradeDraft(kling45, draftJob), true);
   assert.equal(canUpgradeDraft(kling45, { ...draftJob, request: { resolution: "1080p" } }), false);
   assert.equal(canUpgradeDraft(kling45, { ...draftJob, request: { resolution: "480p", draft_task_id: "x" } }), false);
+});
+
+test("reference dropzone label, accept filter, and multiple follow active task and model capabilities", () => {
+  const imageOnly = {
+    tasks: {
+      text_to_video: {},
+      image_to_video: { references: [{ role: "first_frame", types: ["image"], min: 1, max: 1, formats: ["image/png", "image/jpeg"] }] },
+      first_last_frame: {
+        references: [
+          { role: "first_frame", types: ["image"], min: 1, max: 1 },
+          { role: "last_frame", types: ["image"], min: 0, max: 1 },
+        ],
+      },
+      extend: { references: [{ role: "base_video", types: ["video"], min: 1, max: 1, formats: ["video/mp4"] }] },
+    },
+  };
+
+  // In text mode on an image-only quick-ref model (like Veo 3.1 / Kling 4.5), only Bild is offered
+  assert.deepEqual(allowedReferenceKinds(imageOnly, "text_to_video"), ["image"]);
+  assert.equal(referenceDropzoneLabel(imageOnly, "text", "text_to_video"), "Bild ablegen");
+  assert.equal(referenceAcceptAttr(imageOnly, "text_to_video"), "image/png,image/jpeg");
+
+  // Specific modes tailor label & multiple
+  assert.equal(referenceDropzoneLabel(imageOnly, "first_frame", "image_to_video"), "Startbild ablegen");
+  assert.equal(referenceAllowsMultiple(imageOnly, "image_to_video"), false);
+  assert.equal(referenceDropzoneLabel(imageOnly, "first_last", "first_last_frame"), "Start- & Endbild ablegen");
+  assert.equal(referenceAllowsMultiple(imageOnly, "first_last_frame"), true);
+  assert.equal(referenceDropzoneLabel(imageOnly, "extend", "extend"), "Video ablegen");
+  assert.equal(referenceAcceptAttr(imageOnly, "extend"), "video/mp4");
+
+  // Image + Video without audio (e.g. Kling 3.0 Omni / Gemini Omni)
+  const imageVideo = {
+    tasks: {
+      text_to_video: {},
+      reference_to_video: {
+        references: [{ role: "reference", types: ["image", "video"], min: 1, max: 4 }],
+      },
+    },
+  };
+  assert.deepEqual(allowedReferenceKinds(imageVideo, "text_to_video"), ["image", "video"]);
+  assert.equal(referenceDropzoneLabel(imageVideo, "multimodal", "reference_to_video"), "Bild · Video ablegen");
+  assert.ok(!referenceAcceptAttr(imageVideo, "reference_to_video").includes("audio/"));
+
+  // Specialized Kling tools (Avatar: image+audio, Lip Sync: video+audio)
+  const avatar = {
+    tasks: {
+      avatar: {
+        references: [
+          { role: "portrait", types: ["image"], min: 1, max: 1 },
+          { role: "audio", types: ["audio"], min: 0, max: 1 },
+        ],
+      },
+    },
+  };
+  assert.equal(referenceDropzoneLabel(avatar, "avatar", "avatar"), "Bild · Audio ablegen");
 });

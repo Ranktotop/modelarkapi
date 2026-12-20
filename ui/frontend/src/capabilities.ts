@@ -144,6 +144,103 @@ export function referenceLimit(caps: ModelCapabilities | undefined, task: string
   return limit;
 }
 
+const ALL_MEDIA_KINDS: MediaKind[] = ["image", "video", "audio"];
+
+const DEFAULT_KIND_ACCEPT: Record<MediaKind, string> = {
+  image: "image/png,image/jpeg,image/gif,image/webp",
+  video: "video/mp4,video/quicktime",
+  audio: "audio/mpeg,audio/wav,audio/ogg,audio/flac,audio/mp4",
+};
+
+const KIND_LABELS_DE: Record<MediaKind, string> = {
+  image: "Bild",
+  video: "Video",
+  audio: "Audio",
+};
+
+const TEXT_AUTOSWITCH_TASKS = ["reference_to_video", "image_to_video", "first_last_frame"];
+
+/**
+ * Return uploadable media kinds allowed for the active task, or—when in
+ * `text_to_video` where dropping a file auto-switches into a reference mode—
+ * the union of kinds supported by the model's quick-reference tasks.
+ */
+export function allowedReferenceKinds(
+  caps: ModelCapabilities | undefined,
+  task: string,
+): MediaKind[] {
+  if (!caps) return [];
+  if (task !== "text_to_video") {
+    return ALL_MEDIA_KINDS.filter(kind => referenceLimit(caps, task, kind) > 0);
+  }
+  if (!caps.tasks) {
+    return ALL_MEDIA_KINDS.filter(kind => (caps.reference_limits?.[kind] ?? 0) > 0);
+  }
+  const quickTasks = TEXT_AUTOSWITCH_TASKS.filter(t => Boolean(caps.tasks?.[t]));
+  const tasksToCheck = quickTasks.length > 0 ? quickTasks : Object.keys(caps.tasks);
+  return ALL_MEDIA_KINDS.filter(kind =>
+    tasksToCheck.some(t => referenceLimit(caps, t, kind) > 0),
+  );
+}
+
+/** Return the `<input accept>` MIME list tailored to the allowed media kinds. */
+export function referenceAcceptAttr(
+  caps: ModelCapabilities | undefined,
+  task: string,
+  kinds: MediaKind[] = allowedReferenceKinds(caps, task),
+): string {
+  if (!kinds.length) return "";
+  const slotFormats = new Set<string>();
+  const tasksToInspect =
+    task !== "text_to_video"
+      ? [task]
+      : TEXT_AUTOSWITCH_TASKS.filter(t => Boolean(caps?.tasks?.[t]));
+  for (const t of tasksToInspect) {
+    for (const slot of caps?.tasks?.[t]?.references ?? []) {
+      if (!slot.types.some(type => kinds.includes(type as MediaKind))) continue;
+      for (const fmt of slot.formats ?? []) {
+        const prefix = fmt.split("/", 1)[0];
+        if (kinds.includes(prefix as MediaKind)) slotFormats.add(fmt);
+      }
+    }
+  }
+  if (slotFormats.size > 0) return Array.from(slotFormats).join(",");
+  return kinds.map(kind => DEFAULT_KIND_ACCEPT[kind]).join(",");
+}
+
+/** Return the localized dropzone title adapted to the active mode and model capabilities. */
+export function referenceDropzoneLabel(
+  caps: ModelCapabilities | undefined,
+  mode: string,
+  task: string,
+): string {
+  const kinds = allowedReferenceKinds(caps, task);
+  if (!kinds.length) return "Keine Referenzen unterstützt";
+  if (mode === "first_frame" && kinds.length === 1 && kinds[0] === "image") {
+    return "Startbild ablegen";
+  }
+  if (mode === "first_last" && kinds.length === 1 && kinds[0] === "image") {
+    return "Start- & Endbild ablegen";
+  }
+  return `${kinds.map(kind => KIND_LABELS_DE[kind]).join(" · ")} ablegen`;
+}
+
+/** Whether the file picker should allow selecting multiple files at once. */
+export function referenceAllowsMultiple(
+  caps: ModelCapabilities | undefined,
+  task: string,
+): boolean {
+  if (!caps) return true;
+  if (task === "text_to_video") {
+    const quickTasks = TEXT_AUTOSWITCH_TASKS.filter(t => Boolean(caps.tasks?.[t]));
+    const tasksToCheck = quickTasks.length > 0 ? quickTasks : Object.keys(caps.tasks ?? {});
+    if (!tasksToCheck.length) return true;
+    return tasksToCheck.some(t => referenceAllowsMultiple(caps, t));
+  }
+  const total = ALL_MEDIA_KINDS.reduce((sum, kind) => sum + referenceLimit(caps, task, kind), 0);
+  return total > 1;
+}
+
 export function feature(caps: ModelCapabilities | undefined, name: string): boolean {
   if (!caps) return false;
   if (name === "generate_audio") return caps.parameters ? "generate_audio" in caps.parameters : true;

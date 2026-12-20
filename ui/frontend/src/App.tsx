@@ -5,6 +5,7 @@ import type { AssetRef } from "./AssetLibrary";
 import { loginBackground } from "./assets";
 import { AssetsWorkspace } from "./AssetsWorkspace";
 import {
+  allowedReferenceKinds,
   availableModes,
   canUpgradeDraft,
   extendsVideos,
@@ -22,6 +23,9 @@ import {
   promptRequired,
   providerLabel,
   providerOf,
+  referenceAcceptAttr,
+  referenceAllowsMultiple,
+  referenceDropzoneLabel,
   referenceLimit,
   resultVariants,
   rolesFor,
@@ -355,6 +359,10 @@ function Studio({
   const ratioOptions = parameterValues(capabilities, task, "aspect_ratio").map(String);
   const outputFormats = parameterValues(capabilities, task, "output_format").map(String);
   const supportsAnyRefMode = visibleModes.some(item => item.id !== "text");
+  const refKinds = allowedReferenceKinds(capabilities, task);
+  const refAccept = referenceAcceptAttr(capabilities, task, refKinds);
+  const refDropzoneTitle = referenceDropzoneLabel(capabilities, mode, task);
+  const refMultiple = referenceAllowsMultiple(capabilities, task);
   const isDraftUpgrade = Boolean(draftTaskId);
 
   const allKinds = useMemo(
@@ -444,10 +452,21 @@ function Studio({
       );
       setReferences(current => [...current, ...enriched]);
       if (mode === "text") {
-        const preferred = availableModes(capabilities, MODES).find(item =>
+        const uploadedKinds = new Set(enriched.map(item => item.kind));
+        const available = availableModes(capabilities, MODES);
+        const preferredOrder = ["multimodal", "first_frame", "first_last", "edit", "extend"];
+        const matching = preferredOrder
+          .map(id => available.find(item => item.id === id))
+          .find(item => {
+            if (!item) return false;
+            const targetTask = MODE_TASKS[item.id] ?? item.id;
+            return Array.from(uploadedKinds).every(k => referenceLimit(capabilities, targetTask, k) > 0);
+          });
+        const fallback = available.find(item =>
           ["multimodal", "first_frame", "first_last"].includes(item.id),
         );
-        if (preferred) setMode(preferred.id);
+        const nextMode = matching || fallback;
+        if (nextMode) setMode(nextMode.id);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload fehlgeschlagen");
@@ -1126,7 +1145,7 @@ function Studio({
               ) : (
                 <>
                   {/* References Dropzone & Cards */}
-                  {(mode !== "text" || supportsAnyRefMode) && (
+                  {(mode !== "text" || supportsAnyRefMode) && refKinds.length > 0 && (
                     <div className="hf-section">
                       <div className="hf-section-head">
                         <span>Referenzen</span>
@@ -1154,16 +1173,16 @@ function Studio({
                         <input
                           ref={fileInput}
                           hidden
-                          multiple
+                          multiple={refMultiple}
                           type="file"
-                          accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/quicktime,audio/mpeg,audio/wav"
+                          accept={refAccept}
                           onChange={event => event.target.files && void uploadFiles(event.target.files)}
                         />
                         <div className="hf-dropzone-icon">
                           <Icon name="upload" />
                         </div>
                         <div className="hf-dropzone-copy">
-                          <strong>{uploading ? "Dateien werden hochgeladen …" : "Bild · Video · Audio ablegen"}</strong>
+                          <strong>{uploading ? "Dateien werden hochgeladen …" : refDropzoneTitle}</strong>
                           <span>Klicken oder hineinziehen</span>
                         </div>
                       </div>
