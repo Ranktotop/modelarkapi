@@ -3151,7 +3151,8 @@ svg {
 .hf-popover-backdrop,
 .hf-sheet-mobile-head,
 .hf-mobile-pane-switch,
-.hf-mobile-tabbar {
+.hf-mobile-tabbar,
+.hf-mobile-only-head {
   display: none;
 }
 
@@ -4513,4 +4514,495 @@ svg {
   background: var(--lime-soft);
   border-color: rgba(209, 254, 23, 0.36);
   color: var(--lime);
+}
+
+/* --- Mobile Visual Separation & Subtle Elevation -------------------------- */
+
+@media (max-width: 960px) {
+  :root {
+    --m-card: #15171c;
+    --m-card-raised: #181b21;
+    --m-control: #1e2128;
+    --m-input: #0e1014;
+    --m-border: rgba(255, 255, 255, 0.11);
+    --m-border-strong: rgba(255, 255, 255, 0.16);
+    --m-divider: rgba(255, 255, 255, 0.09);
+    --m-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+    --m-shadow: 0 2px 10px rgba(0, 0, 0, 0.36);
+  }
+
+  /* Settings & Vault cards */
+  .hf-settings-layout {
+    gap: 14px;
+  }
+
+  .hf-settings-sidebar {
+    background: var(--m-card);
+    border-color: var(--m-border);
+    box-shadow: var(--m-highlight), var(--m-shadow);
+  }
+
+  .hf-provider-card,
+  .hf-token-create-card,
+  .hf-token-row,
+  .hf-snippet-card {
+    background: var(--m-card);
+    border-color: var(--m-border);
+    box-shadow: var(--m-highlight), var(--m-shadow);
+  }
+
+  .hf-provider-form {
+    border-top-color: var(--m-divider);
+  }
+
+  .hf-vault-field input,
+  .hf-vault-field select,
+  .hf-vault-field textarea {
+    background: var(--m-input);
+    border-color: var(--m-border-strong);
+  }
+
+  .hf-checkbox-pill,
+  .hf-preset-chip {
+    background: var(--m-control);
+    border-color: var(--m-border);
+  }
+
+  .hf-empty-inline {
+    background: var(--m-card);
+    border-color: var(--m-border-strong);
+  }
+}
+
+@media (max-width: 900px) {
+  /* Sticky top chrome separation */
+  .hf-topbar {
+    background: rgba(11, 12, 15, 0.94);
+    border-bottom-color: var(--m-divider);
+  }
+
+  .hf-topbar .hf-icon-btn,
+  .hf-topbar .hf-outline-btn:not(.install-btn) {
+    background: var(--m-card);
+    border-color: var(--m-border);
+  }
+
+  .hf-mobile-pane-switch {
+    background: rgba(11, 12, 15, 0.94);
+    border-bottom-color: var(--m-border);
+    padding: 8px 12px 10px;
+  }
+
+  .hf-mobile-pane-switch button {
+    background: var(--m-card);
+    border-color: var(--m-border);
+  }
+
+  /* Remove redundant outer sidebar frame so each section card breathes on --bg */
+  .hf-video-workspace {
+    padding: 0;
+  }
+
+  .hf-sidebar {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+  }
+
+  .hf-sidebar-scroll {
+    padding: 14px 12px 12px;
+    gap: 16px;
+  }
+
+  /* Section headings as crisp visual landmarks */
+  .hf-mobile-only-head {
+    display: flex;
+  }
+
+  .hf-section {
+    gap: 8px;
+  }
+
+  .hf-section-head {
+    padding: 0 4px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: rgba(255, 255, 255, 0.8);
+  }
+
+  .hf-section-head em {
+    font-size: 11px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.62);
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--m-divider);
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+
+  /* 1. Workflow Mode Tray */
+  .hf-workflow-bar {
+    padding: 5px;
+    border-radius: 14px;
+    background: var(--m-card);
+    border-color: var(--m-border);
+    box-shadow: var(--m-highlight), var(--m-shadow);
+  }
+
+  .hf-workflow-pill {
+    border: 1px solid transparent;
+    color: rgba(255, 255, 255, 0.64);
+  }
+
+  .hf-workflow-pill.active {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  }
+
+  /* 2. Model Selector Card */
+  .hf-model-card {
+    padding: 12px;
+    background: linear-gradient(180deg, var(--m-card-raised) 0%, var(--m-card) 100%);
+    border-color: var(--m-border-strong);
+    box-shadow: var(--m-highlight), var(--m-shadow);
+  }
+
+  .hf-guide-icon-btn {
+    background: var(--m-card);
+    border-color: var(--m-border-strong);
+    box-shadow: var(--m-highlight), var(--m-shadow);
+  }
+
+  .provider-mark {
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+
+  .hf-chevron {
+    color: rgba(255, 255, 255, 0.62);
+  }
+
+  .hf-spec-chip {
+    background: rgba(255, 255, 255, 0.075);
+    border-color: rgba(255, 255, 255, 0.1);
+    color: rgba(255, 255, 255, 0.72);
+  }
+
+  /* 3. References Dropzone & Items */
+  .hf-dropzone {
+    padding: 13px 12px;
+    background: var(--m-card);
+    border: 1.5px dashed rgba(255, 255, 255, 0.22);
+    box-shadow: var(--m-shadow);
+  }
+
+  .hf-dropzone-icon {
+    background: var(--m-control);
+    border: 1px solid var(--m-border);
+    color: rgba(255, 255, 255, 0.82);
+  }
+
+  .hf-ref-item {
+    background: var(--m-card);
+    border-color: var(--m-border);
+    box-shadow: var(--m-highlight);
+  }
+
+  .hf-role-select {
+    background: var(--m-input);
+    border-color: var(--m-border-strong);
+  }
+
+  /* 4. Prompt Card (with gently recessed writing area) */
+  .hf-prompt-box {
+    padding: 12px;
+    background: var(--m-card);
+    border-color: var(--m-border);
+    box-shadow: var(--m-highlight), var(--m-shadow);
+  }
+
+  .hf-prompt-box:focus-within {
+    border-color: rgba(209, 254, 23, 0.38);
+  }
+
+  .hf-prompt-box textarea {
+    display: block;
+    min-height: 112px;
+    padding: 10px 11px;
+    border-radius: 10px;
+    background: var(--m-input);
+    border: 1px solid var(--m-divider);
+    transition: border-color 0.15s;
+  }
+
+  .hf-prompt-box textarea:focus {
+    border-color: rgba(209, 254, 23, 0.42);
+  }
+
+  .hf-prompt-optimize-bar {
+    margin-top: 10px;
+    padding: 10px 0 4px;
+    border-top-color: var(--m-divider);
+  }
+
+  .hf-lang-toggle {
+    background: var(--m-input);
+    border-color: var(--m-border);
+  }
+
+  .hf-optimize-banner {
+    margin: 6px 0 4px;
+  }
+
+  .hf-prompt-hint {
+    margin-top: 8px;
+    padding-top: 9px;
+    border-top-color: var(--m-divider);
+    color: rgba(255, 255, 255, 0.58);
+  }
+
+  /* 5. Task-Specific Fields & Asset Library */
+  .task-fields,
+  .asset-library {
+    gap: 12px;
+  }
+
+  .task-group,
+  .asset-section,
+  .task-fields > .task-field {
+    padding: 12px;
+    border-radius: 14px;
+    background: var(--m-card);
+    border: 1px solid var(--m-border);
+    box-shadow: var(--m-highlight), var(--m-shadow);
+  }
+
+  .task-field input,
+  .task-field select,
+  .task-field textarea,
+  .asset-create input,
+  .shot-row input {
+    background: var(--m-input);
+    border-color: var(--m-border-strong);
+  }
+
+  .effect-chip {
+    background: var(--m-input);
+    border-color: var(--m-border);
+  }
+
+  /* 6. Parameter / Settings Card */
+  .hf-settings-card {
+    background: var(--m-card);
+    border-color: var(--m-border);
+    box-shadow: var(--m-highlight), var(--m-shadow);
+  }
+
+  .hf-settings-strip {
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .hf-strip-control {
+    min-height: 38px;
+    padding: 0 10px;
+    border-radius: 10px;
+    background: var(--m-control);
+    border: 1px solid var(--m-border);
+  }
+
+  .hf-audio-toggle {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: var(--m-control);
+    border: 1px solid var(--m-border);
+  }
+
+  .hf-audio-toggle.on {
+    border-color: rgba(209, 254, 23, 0.34);
+  }
+
+  .hf-settings-row {
+    padding: 11px 12px;
+    border-top-color: var(--m-divider);
+  }
+
+  .hf-settings-row select {
+    height: 32px;
+    background: var(--m-input);
+    border-color: var(--m-border-strong);
+  }
+
+  /* 7. Generate Footer Card */
+  .hf-sidebar-footer {
+    margin: 4px 12px 20px;
+    padding: 12px;
+    border-radius: 16px;
+    background: var(--m-card);
+    border: 1px solid var(--m-border);
+    box-shadow: var(--m-highlight), var(--m-shadow);
+  }
+
+  .hf-footer-summary {
+    color: rgba(255, 255, 255, 0.68);
+    font-size: 12px;
+  }
+
+  /* Video Gallery / Feed Cards */
+  .hf-feed-panel {
+    padding: 14px 12px 18px;
+    gap: 14px;
+  }
+
+  .hf-search-box,
+  .hf-segmented {
+    background: var(--m-card);
+    border-color: var(--m-border);
+  }
+
+  .hf-feed-scroll.view-feed {
+    gap: 18px;
+  }
+
+  .hf-gen-card.view-feed {
+    gap: 0;
+    border-radius: 16px;
+    background: var(--m-card);
+    border: 1px solid var(--m-border);
+    box-shadow: var(--m-highlight), var(--m-shadow);
+    overflow: hidden;
+  }
+
+  .hf-gen-card.view-feed .hf-gen-media {
+    border: 0;
+    border-radius: 0;
+    border-bottom: 1px solid var(--m-divider);
+  }
+
+  .hf-gen-card.view-feed .hf-gen-meta {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .hf-gen-card.view-grid {
+    background: var(--m-card);
+    border-color: var(--m-border);
+    box-shadow: var(--m-highlight), var(--m-shadow);
+  }
+
+  .hf-gen-footer {
+    border-top-color: var(--m-divider);
+  }
+
+  .hf-feed-empty {
+    background: var(--m-card);
+    border-color: var(--m-border-strong);
+  }
+
+  /* Assets Workspace */
+  .hf-assets-sidebar:not(.hf-settings-sidebar),
+  .hf-asset-card {
+    background: var(--m-card);
+    border-color: var(--m-border);
+    box-shadow: var(--m-highlight), var(--m-shadow);
+  }
+
+  .hf-assets-empty {
+    background: var(--m-card);
+    border-color: var(--m-border-strong);
+  }
+
+  .hf-assets-block + .hf-assets-block {
+    padding-top: 14px;
+    border-top: 1px solid var(--m-divider);
+  }
+
+  /* Image Studio Empty State */
+  .hf-empty-card {
+    background: var(--m-card);
+    border-color: var(--m-border);
+    box-shadow: var(--m-highlight), var(--m-shadow);
+    padding: 24px 18px;
+  }
+
+  .hf-upcoming-card {
+    background: var(--m-control);
+    border-color: var(--m-border);
+  }
+
+  /* Bottom Sheet & Modals */
+  .hf-model-popover,
+  .hf-model-popover.variant-card,
+  .hf-model-popover.variant-pill {
+    background: #171a20;
+    border-color: var(--m-border-strong);
+    box-shadow: 0 -12px 44px rgba(0, 0, 0, 0.78);
+  }
+
+  .hf-popover-search,
+  .hf-provider-tabs {
+    border-bottom-color: var(--m-divider);
+  }
+
+  .hf-model-option {
+    background: rgba(255, 255, 255, 0.025);
+    border-color: rgba(255, 255, 255, 0.06);
+    margin-bottom: 4px;
+  }
+
+  .hf-modal {
+    background: #171a20;
+    border-color: var(--m-border-strong);
+  }
+
+  .hf-detail-row,
+  .hf-detail-prompt,
+  .hf-detail-ref {
+    background: var(--m-control);
+    border: 1px solid var(--m-border);
+  }
+}
+
+@media (max-width: 768px) {
+  .hf-mobile-tabbar {
+    background: rgba(16, 18, 22, 0.96);
+    border-top-color: rgba(255, 255, 255, 0.13);
+    box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.55);
+  }
+
+  /* Image Studio Floating Prompt Dock */
+  .hf-floating-dock {
+    background: #191c22;
+    border-color: rgba(255, 255, 255, 0.15);
+    box-shadow: var(--m-highlight), 0 -4px 28px rgba(0, 0, 0, 0.72);
+  }
+
+  .hf-dock-textarea {
+    display: block;
+    padding: 9px 11px;
+    border-radius: 12px;
+    background: var(--m-input);
+    border: 1px solid var(--m-divider);
+    transition: border-color 0.15s;
+  }
+
+  .hf-dock-textarea:focus {
+    border-color: rgba(209, 254, 23, 0.42);
+  }
+
+  .hf-dock-toolbar {
+    border-top-color: var(--m-divider);
+  }
+
+  .hf-dock-icon-pill,
+  .hf-dock-pill,
+  .hf-dock-ref-chip {
+    background: var(--m-control);
+    border: 1px solid var(--m-border);
+  }
 }

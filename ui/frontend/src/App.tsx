@@ -1408,8 +1408,12 @@ function Studio({
                   />
 
                   {/* Higgsfield-style Grouped Settings Card */}
-                  <div className="hf-settings-card">
-                    <div className="hf-settings-strip">
+                  <div className="hf-section">
+                    <div className="hf-section-head hf-mobile-only-head">
+                      <span>Parameter</span>
+                    </div>
+                    <div className="hf-settings-card">
+                      <div className="hf-settings-strip">
                       {durationRange && (
                         <label className="hf-strip-control" title="Dauer in Sekunden">
                           <Icon name="clock" />
@@ -1554,6 +1558,7 @@ function Studio({
                         </button>
                       </div>
                     )}
+                    </div>
                   </div>
                 </>
               )}
