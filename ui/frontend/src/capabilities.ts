@@ -26,6 +26,7 @@ const PROVIDER_LABELS: Record<string, string> = {
 };
 
 const ROUTE_LABELS: Record<string, string> = {
+  auto: "Auto",
   direct: "Direkt",
   fal: "fal.ai",
 };
@@ -34,12 +35,47 @@ export function routeLabel(route: string): string {
   return ROUTE_LABELS[route] ?? route;
 }
 
+function isFalJobId(id: string): boolean {
+  if (!id) return false;
+  if (id.startsWith("vid-fal-") || id.startsWith("img-fal-")) return true;
+  if (id.startsWith("video_") && typeof atob === "function") {
+    try {
+      const raw = atob(id.slice("video_".length));
+      return raw.includes("video_id:vid-fal-");
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export function jobSourceRoute(job: Job): {
+  route: string;
+  label: string;
+  fallbackFrom?: string;
+} {
+  const providerObj = job.provider;
+  const meta = providerObj?.metadata;
+  const fallbackFrom =
+    meta && typeof meta.fallback_from === "string" && meta.fallback_from
+      ? meta.fallback_from
+      : undefined;
+  const explicit =
+    (typeof providerObj?.route === "string" && providerObj.route)
+    || (providerObj?.provider === "fal" ? "fal" : "")
+    || (isFalJobId(job.id) ? "fal" : "")
+    || (typeof job.request?.route === "string" && job.request.route !== "auto" ? job.request.route : "");
+  const route = explicit || "direct";
+  const label = route === "fal" ? "fal.ai" : route === "direct" ? "direct" : route;
+  return { route, label, fallbackFrom };
+}
+
 export function effectiveCapabilities(
   model: StudioModel | undefined,
   route?: string | null,
 ): ModelCapabilities | undefined {
   if (!model) return undefined;
-  const activeRoute = route || model.routing?.default_route;
+  const activeRoute = route && route !== "auto" ? route : model.routing?.default_route;
   if (activeRoute && model.routing?.routes?.[activeRoute]?.capabilities) {
     return model.routing.routes[activeRoute].capabilities;
   }

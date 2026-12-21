@@ -36,6 +36,7 @@ RETENTION_MIN_HOURS = 1
 RETENTION_MAX_HOURS = 8760
 _SETTING_MEDIA_RETENTION_HOURS = "media_retention_hours"
 _SETTING_REFERENCE_RETENTION_HOURS = "reference_retention_hours"
+_SETTING_AUTO_GATEWAY_FALLBACK = "auto_gateway_fallback"
 
 
 @dataclass(frozen=True)
@@ -386,6 +387,7 @@ class VaultStore:
                     role TEXT NOT NULL DEFAULT 'user',
                     active INTEGER NOT NULL DEFAULT 1,
                     allow_env_fallback INTEGER NOT NULL DEFAULT 0,
+                    auto_gateway_fallback INTEGER NOT NULL DEFAULT 1,
                     created_at INTEGER NOT NULL,
                     updated_at INTEGER NOT NULL
                 );
@@ -422,6 +424,14 @@ class VaultStore:
                 );
                 """
             )
+            user_cols = {
+                str(r["name"])
+                for r in self.connection.execute("PRAGMA table_info(users)").fetchall()
+            }
+            if "auto_gateway_fallback" not in user_cols:
+                self.connection.execute(
+                    "ALTER TABLE users ADD COLUMN auto_gateway_fallback INTEGER NOT NULL DEFAULT 1"
+                )
         if self.key_source != "env_master_key":
             logger.info(
                 "Vault initialized using %s (set VAULT_MASTER_KEY for a dedicated encryption key)",
@@ -457,6 +467,7 @@ class VaultStore:
             "role": row["role"],
             "active": bool(row["active"]),
             "allow_env_fallback": bool(row["allow_env_fallback"]),
+            "auto_gateway_fallback": bool(row["auto_gateway_fallback"]),
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
         }
@@ -856,6 +867,7 @@ class VaultStore:
             raise VaultError("Benutzer nicht gefunden oder deaktiviert", 401, "invalid_user")
 
         effective = self.base_settings.model_copy(deep=True)
+        effective.auto_gateway_fallback = bool(user.get("auto_gateway_fallback", True))
         if not user["allow_env_fallback"]:
             effective.ark_api_key = ""
             effective.byteplus_access_key_id = ""
@@ -1041,7 +1053,8 @@ class VaultStore:
             row = self.connection.execute(
                 """
                 SELECT t.*, u.username, u.role, u.active AS user_active,
-                       u.allow_env_fallback, u.created_at AS user_created_at,
+                       u.allow_env_fallback, u.auto_gateway_fallback,
+                       u.created_at AS user_created_at,
                        u.updated_at AS user_updated_at
                 FROM api_tokens t
                 JOIN users u ON u.id = t.user_id
@@ -1068,6 +1081,7 @@ class VaultStore:
             "role": row["role"],
             "active": bool(row["user_active"]),
             "allow_env_fallback": bool(row["allow_env_fallback"]),
+            "auto_gateway_fallback": bool(row["auto_gateway_fallback"]),
             "created_at": row["user_created_at"],
             "updated_at": row["user_updated_at"],
         }
@@ -1117,6 +1131,30 @@ class VaultStore:
                 400,
             )
         return hours
+
+    def set_auto_gateway_fallback(self, user_id: str, enabled: bool) -> dict[str, Any]:
+        with self.lock, self.connection:
+            cur = self.connection.execute(
+                "UPDATE users SET auto_gateway_fallback = ?, updated_at = ? WHERE id = ?",
+                (1 if enabled else 0, int(time.time()), user_id),
+            )
+            if cur.rowcount == 0:
+                raise VaultError("Benutzer nicht gefunden", 404, "user_not_found")
+            row = self.connection.execute(
+                "SELECT * FROM users WHERE id = ?", (user_id,)
+            ).fetchone()
+            assert row is not None
+            return self._serialize_user(row)
+
+    def get_system_auto_gateway_fallback(self) -> bool:
+        raw = self.get_setting(_SETTING_AUTO_GATEWAY_FALLBACK)
+        if raw is None:
+            return bool(self.base_settings.auto_gateway_fallback)
+        return raw.lower() in {"1", "true", "yes", "on"}
+
+    def set_system_auto_gateway_fallback(self, enabled: bool) -> bool:
+        self.set_setting(_SETTING_AUTO_GATEWAY_FALLBACK, "true" if enabled else "false")
+        return enabled
 
     def get_retention_overrides(self) -> dict[str, int | None]:
         def _load(key: str) -> int | None:

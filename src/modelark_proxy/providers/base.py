@@ -158,6 +158,13 @@ class ProviderRegistry:
             "provider (or a configured gateway), which is not configured on this proxy"
         )
 
+    def fallback_gateway_for(self, model: str) -> VideoGateway | None:
+        _, bare = parse_model_route(model)
+        for gateway in self.gateways.values():
+            if gateway.supports_video_model(bare):
+                return gateway
+        return None
+
     def for_video(self, video_id: str) -> VideoProvider:
         for provider in self.providers.values():
             if provider.owns_video(video_id):

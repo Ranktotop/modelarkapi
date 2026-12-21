@@ -72,6 +72,7 @@ from .providers import (
     ProviderUnavailable,
     VideoGateway,
     VideoProvider,
+    parse_model_route,
     seedance,
     strip_model_namespace,
 )
@@ -246,6 +247,59 @@ async def parse_create_request(
     return normalize_fields(
         {key: _coerce(key, value) for key, value in body.items()}
     ), None
+
+
+def _should_fallback_to_gateway(exc: Exception) -> bool:
+    """Return True only when a direct provider rejected the job BEFORE execution.
+
+    Guaranteed safe against double-charging: billing/quota exhaustion, missing
+    model access, or invalid direct credentials — never timeouts or 502s.
+    """
+    if isinstance(exc, ProviderCredentialsError):
+        return True
+    if isinstance(exc, ApiError):
+        if exc.code in {
+            "billing",
+            "upstream_credentials_invalid",
+            "upstream_forbidden",
+            "model_unavailable",
+        }:
+            return True
+        if exc.status in {401, 402, 403}:
+            return True
+        if exc.status < 500:
+            lowered = str(exc).lower()
+            if any(
+                kw in lowered
+                for kw in (
+                    "quota",
+                    "balance",
+                    "insufficient",
+                    "credit",
+                    "resource package",
+                )
+            ):
+                return True
+    return False
+
+
+def _prepare_fal_fallback_data(data: dict[str, Any]) -> dict[str, Any]:
+    """Strip direct-only Kling fields not exposed on fal.ai during auto-fallback."""
+    cleaned = dict(data)
+    cleaned.pop("watermark", None)
+    opts = cleaned.get("provider_options")
+    if isinstance(opts, dict) and isinstance(opts.get("kling"), dict):
+        kling_opts = {k: v for k, v in opts["kling"].items() if k != "prompt_mode"}
+        new_opts = dict(opts)
+        if kling_opts:
+            new_opts["kling"] = kling_opts
+        else:
+            new_opts.pop("kling", None)
+        if new_opts:
+            cleaned["provider_options"] = new_opts
+        else:
+            cleaned.pop("provider_options", None)
+    return cleaned
 
 
 def _requests_real_human(data: dict[str, Any]) -> bool:
@@ -647,6 +701,7 @@ def create_app(
         return payload
 
     _apply_retention(recalculate=False)
+    settings.auto_gateway_fallback = vault.get_system_auto_gateway_fallback()
 
     @dataclass
     class _Runtime:
@@ -1536,14 +1591,18 @@ def create_app(
             if not await host_is_public(host, webhook_resolver):
                 raise TranslationError("webhook_url must resolve to a public address")
         rt = active_runtime()
-        requested_route = str(data.get("route") or "").strip() or None
+        ns_route, bare_model = parse_model_route(model)
+        requested_route = str(data.pop("route", None) or "").strip().lower() or None
+        if requested_route == "auto":
+            requested_route = None
         # For draft upgrades, automatically route back to the gateway/provider that created the draft.
-        if requested_route is None and data.get("draft_task_id") is not None:
+        if requested_route is None and ns_route is None and data.get("draft_task_id") is not None:
             draft_internal = decode_video_id(str(data["draft_task_id"]).strip())
             if draft_internal.startswith("vid-fal-"):
                 requested_route = "fal"
             elif draft_internal.startswith("vid-kling-"):
                 requested_route = "direct"
+        explicit_route = requested_route or ns_route
         provider = rt.providers.for_model(model, route=requested_route)
         if provider.name != "modelark" and _requests_real_human(data):
             raise ContractError(
@@ -1551,8 +1610,43 @@ def create_app(
                 code="unsupported_parameter",
                 param="real_human",
             )
-        rt.require(provider.name)
-        video = await provider.create_video(data, upload)
+        allow_fallback = (
+            explicit_route is None
+            and rt.settings.auto_gateway_fallback
+            and provider.name not in rt.providers.gateways
+            and data.get("draft_task_id") is None
+        )
+        try:
+            rt.require(provider.name)
+            video = await provider.create_video(data, upload)
+        except (ProviderCredentialsError, ApiError) as exc:
+            fallback_gw = (
+                rt.providers.fallback_gateway_for(bare_model) if allow_fallback else None
+            )
+            if (
+                fallback_gw is None
+                or not rt.is_enabled(fallback_gw.name)
+                or not _should_fallback_to_gateway(exc)
+            ):
+                raise
+            logger.warning(
+                "Direct provider '%s' rejected '%s' (%s); falling back to gateway '%s'",
+                provider.name,
+                bare_model,
+                getattr(exc, "code", type(exc).__name__),
+                fallback_gw.name,
+            )
+            rt.require(fallback_gw.name)
+            video = await fallback_gw.create_video(
+                _prepare_fal_fallback_data(data), upload
+            )
+            job_row = provider_jobs.get(video.id)
+            if job_row is not None:
+                meta = dict(job_row.get("metadata") or {})
+                meta["fallback_from"] = provider.name
+                meta["fallback_reason"] = getattr(exc, "code", "upstream_error")
+                provider_jobs.update(video.id, metadata=meta)
+                video = provider_jobs.to_video(provider_jobs.get(video.id) or job_row)
         if webhook_url is not None:
             webhooks.watch(video.id, str(webhook_url), video.status)
         return with_public_id(video, strip_model_namespace(model))
@@ -2246,6 +2340,35 @@ def create_app(
         vault.delete_user(user_id)
         await _evict_user_runtime(user_id)
         return {"deleted": True, "id": user_id}
+
+    @app.get("/v1/vault/settings/routing")
+    async def vault_get_routing(request: Request) -> dict[str, Any]:
+        uid = getattr(request.state, "user_id", None)
+        if uid:
+            user = vault.get_user(str(uid))
+            if user is None:
+                raise VaultError("Benutzer nicht gefunden", 404, "user_not_found")
+            return {"auto_gateway_fallback": bool(user.get("auto_gateway_fallback", True))}
+        if getattr(request.state, "auth_kind", "public") == "public" and settings.require_proxy_api_key:
+            raise VaultError("Authentifizierung erforderlich", 401, "unauthorized")
+        return {"auto_gateway_fallback": bool(settings.auto_gateway_fallback)}
+
+    @app.put("/v1/vault/settings/routing")
+    async def vault_put_routing(request: Request) -> dict[str, Any]:
+        body = await json_body(request)
+        if "auto_gateway_fallback" not in body:
+            raise VaultError("auto_gateway_fallback ist erforderlich", 400, "invalid_request")
+        enabled = bool(body["auto_gateway_fallback"])
+        uid = getattr(request.state, "user_id", None)
+        if uid:
+            updated = vault.set_auto_gateway_fallback(str(uid), enabled)
+            await _evict_user_runtime(str(uid))
+            return {"auto_gateway_fallback": bool(updated["auto_gateway_fallback"])}
+        if getattr(request.state, "auth_kind", "public") == "public" and settings.require_proxy_api_key:
+            raise VaultError("Authentifizierung erforderlich", 401, "unauthorized")
+        vault.set_system_auto_gateway_fallback(enabled)
+        settings.auto_gateway_fallback = enabled
+        return {"auto_gateway_fallback": enabled}
 
     @app.get("/v1/vault/settings/retention")
     async def vault_get_retention(request: Request) -> dict[str, Any]:

@@ -83,6 +83,7 @@ class Settings(BaseSettings):
     fal_api_key: str = ""
     fal_queue_base_url: str = "https://queue.fal.run"
     fal_api_base_url: str = "https://api.fal.ai/v1"
+    auto_gateway_fallback: bool = True
     fal_download_host_suffixes: list[str] = Field(
         default_factory=lambda: [
             ".fal.media",

@@ -449,3 +449,112 @@ async def test_fal_kling_other_models_and_cancel_on_delete(tmp_path: Path):
         assert seen[-1][1] == "/fal-ai/kling-video/v2.6/pro/motion-control"
         assert seen[-1][2]["video_url"] == "https://cdn.example.com/dance.mp4"
 
+
+async def test_auto_gateway_fallback_on_kling_insufficient_quota_toggle_and_safety(
+    tmp_path: Path,
+):
+    kling_mode = "quota"
+    fal_calls: list[str] = []
+
+    def kling_handler(_: httpx.Request) -> httpx.Response:
+        if kling_mode == "quota":
+            return httpx.Response(
+                429,
+                json={"code": 1102, "message": "Account balance not enough / insufficient quota"},
+            )
+        return httpx.Response(
+            400,
+            json={"code": 1300, "message": "Content policy violation"},
+        )
+
+    def fal_handler(request: httpx.Request) -> httpx.Response:
+        fal_calls.append(request.url.path)
+        return httpx.Response(
+            200,
+            json={
+                "status": "IN_QUEUE",
+                "request_id": "fal-fallback-1",
+                "status_url": f"https://queue.fal.run{request.url.path}/requests/fal-fallback-1/status",
+                "response_url": f"https://queue.fal.run{request.url.path}/requests/fal-fallback-1",
+            },
+        )
+
+    app = create_app(
+        make_settings(tmp_path, kling_key="direct-kling-key", fal_key="fal-test-key"),
+        kling_transport=httpx.MockTransport(kling_handler),
+        fal_transport=httpx.MockTransport(fal_handler),
+        validate_startup_credentials=False,
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        # Default setting is enabled -> auto fallback triggers on Kling 1102 billing error
+        r_cfg = await client.get("/v1/vault/settings/routing")
+        assert r_cfg.status_code == 200
+        assert r_cfg.json()["auto_gateway_fallback"] is True
+
+        r_auto = await client.post(
+            "/v1/videos",
+            json={
+                "model": "kling-4.5-preview",
+                "route": "auto",
+                "prompt": "Fallback test prompt",
+                "seconds": 5,
+                "watermark": True,
+                "provider_options": {"kling": {"prompt_mode": "director"}},
+            },
+        )
+        assert r_auto.status_code == 200, r_auto.text
+        body = r_auto.json()
+        assert body["route"] == "fal"
+        assert body["metadata"]["fallback_from"] == "kling"
+        assert body["metadata"]["fallback_reason"] == "billing"
+        assert len(fal_calls) == 1
+
+        # Explicit route="direct" NEVER falls back
+        r_direct = await client.post(
+            "/v1/videos",
+            json={
+                "model": "kling-4.5-preview",
+                "route": "direct",
+                "prompt": "Strict direct",
+                "seconds": 5,
+            },
+        )
+        assert r_direct.status_code == 402
+        assert len(fal_calls) == 1
+
+        # Non-billing content_policy error NEVER falls back
+        kling_mode = "content"
+        r_content = await client.post(
+            "/v1/videos",
+            json={
+                "model": "kling-4.5-preview",
+                "prompt": "Blocked prompt",
+                "seconds": 5,
+            },
+        )
+        assert r_content.status_code == 400
+        assert len(fal_calls) == 1
+
+        # Disable auto_gateway_fallback -> quota error is returned directly without fallback
+        kling_mode = "quota"
+        r_off = await client.put(
+            "/v1/vault/settings/routing",
+            json={"auto_gateway_fallback": False},
+        )
+        assert r_off.status_code == 200
+        assert r_off.json()["auto_gateway_fallback"] is False
+
+        r_no_fb = await client.post(
+            "/v1/videos",
+            json={
+                "model": "kling-4.5-preview",
+                "prompt": "Should fail when fallback disabled",
+                "seconds": 5,
+            },
+        )
+        assert r_no_fb.status_code == 402
+        assert len(fal_calls) == 1
+
+

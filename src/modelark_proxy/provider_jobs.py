@@ -227,6 +227,7 @@ class ProviderJobStore:
             model=job["model"],
             usage=job["usage"],
             provider=job["provider"],
+            route="fal" if job["provider"] == "fal" else "direct",
             task=job["task"],
             provider_status=job["provider_status"],
             outputs=job["outputs"] or [],

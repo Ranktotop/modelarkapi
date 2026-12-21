@@ -3,6 +3,7 @@ import { api, fileFromImageUrl, referencePreviewUrl } from "./api";
 import {
   effectiveCapabilities,
   groupModels,
+  jobSourceRoute,
   parameterDefault,
   parameterValues,
   providerLabel,
@@ -68,10 +69,15 @@ export function ImageStudio({
 
   const selectedModel = models.find(item => item.id === modelId);
   const availableRoutes = selectedModel?.routing?.available_routes ?? [];
-  const activeRoute =
-    selectedRoute && availableRoutes.includes(selectedRoute)
-      ? selectedRoute
+  const routeChoices = availableRoutes.length > 1 ? ["auto", ...availableRoutes] : availableRoutes;
+  const defaultRouteChoice =
+    availableRoutes.length > 1
+      ? "auto"
       : selectedModel?.routing?.default_route ?? null;
+  const activeRoute =
+    selectedRoute && routeChoices.includes(selectedRoute)
+      ? selectedRoute
+      : defaultRouteChoice;
   const caps = effectiveCapabilities(selectedModel, activeRoute);
   const hasModels = models.length > 0;
 
@@ -103,9 +109,11 @@ export function ImageStudio({
   const selectModel = useCallback((id: string) => {
     setModelId(id);
     const next = models.find(item => item.id === id);
-    setSelectedRoute(next?.routing?.default_route ?? null);
+    const nextAvail = next?.routing?.available_routes ?? [];
+    const nextRoute = nextAvail.length > 1 ? "auto" : next?.routing?.default_route ?? null;
+    setSelectedRoute(nextRoute);
     if (!next) return;
-    const nextCaps = effectiveCapabilities(next, next.routing?.default_route ?? null);
+    const nextCaps = effectiveCapabilities(next, nextRoute);
     setRatio(String(parameterDefault(nextCaps, "text_to_image", "aspect_ratio") ?? "1:1"));
     setResolution(String(parameterDefault(nextCaps, "text_to_image", "resolution") ?? "2K"));
     setFormat(String(parameterValues(nextCaps, "text_to_image", "output_format")[0] ?? "png"));
@@ -314,6 +322,11 @@ export function ImageStudio({
                 : [{ index: 0 }];
               return outputs.map(out => {
                 const contentUrl = `/api/images/${encodeURIComponent(job.id)}/content?output=${out.index}`;
+                const source = jobSourceRoute(job);
+                const imgModelLabel =
+                  models.find(item => item.id === (job.request?.model || job.model))?.label
+                  || job.request?.model
+                  || job.model;
                 return (
                   <article className="hf-image-tile" key={`${job.id}-${out.index}`}>
                     {done ? (
@@ -324,6 +337,16 @@ export function ImageStudio({
                         <p>{job.prompt || "Bild wird erstellt …"}</p>
                       </div>
                     )}
+                    <span
+                      className={`hf-image-source-chip route-${source.route}`}
+                      title={
+                        source.fallbackFrom
+                          ? `Automatischer Proxy-Fallback (${source.fallbackFrom} → ${source.label})`
+                          : `${imgModelLabel} / ${source.label}`
+                      }
+                    >
+                      {imgModelLabel} / {source.label}
+                    </span>
                     <div className="hf-tile-overlay-top">
                       {done && (
                         <a className="hf-tile-icon" href={contentUrl} download title="Bild laden">
@@ -486,15 +509,15 @@ export function ImageStudio({
                   disabled={!hasModels}
                   fx={pricingFx}
                 />
-                {availableRoutes.length > 1 && (
+                {routeChoices.length > 1 && (
                   <label className="hf-dock-pill select-pill" title="API-Route wählen">
                     <select
-                      value={activeRoute || "direct"}
+                      value={activeRoute || "auto"}
                       disabled={!hasModels}
                       onChange={event => setSelectedRoute(event.target.value)}
                       aria-label="API-Route"
                     >
-                      {availableRoutes.map(rt => (
+                      {routeChoices.map(rt => (
                         <option key={rt} value={rt}>Route: {routeLabel(rt)}</option>
                       ))}
                     </select>

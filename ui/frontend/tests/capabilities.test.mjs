@@ -8,6 +8,7 @@ import {
   billingParty,
   canUpgradeDraft,
   effectiveCapabilities,
+  jobSourceRoute,
   providerLabel,
   routeLabel,
   continuationOf,
@@ -376,4 +377,39 @@ test("gateway routing helpers resolve route labels, billing party, and route-spe
   };
   assert.deepEqual(effectiveCapabilities(model, "direct"), directCaps);
   assert.deepEqual(effectiveCapabilities(model, "fal"), falCaps);
+  assert.deepEqual(effectiveCapabilities(model, "auto"), directCaps);
+
+  assert.deepEqual(
+    jobSourceRoute({
+      id: "vid-fal-123",
+      status: "completed",
+      prompt: "",
+      model: "kling-4.5-preview",
+      mode: "text",
+      created_at: 1,
+      updated_at: 1,
+      request: { route: "auto" },
+      provider: {
+        id: "vid-fal-123",
+        status: "completed",
+        route: "fal",
+        metadata: { fallback_from: "kling" },
+      },
+    }),
+    { route: "fal", label: "fal.ai", fallbackFrom: "kling" },
+  );
+  assert.deepEqual(
+    jobSourceRoute({
+      id: "vid-kling-123",
+      status: "completed",
+      prompt: "",
+      model: "kling-4.5-preview",
+      mode: "text",
+      created_at: 1,
+      updated_at: 1,
+      request: {},
+      provider: { id: "vid-kling-123", status: "completed", route: "direct" },
+    }),
+    { route: "direct", label: "direct", fallbackFrom: undefined },
+  );
 });

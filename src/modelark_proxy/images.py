@@ -412,6 +412,26 @@ def _extract_reference_urls(data: dict[str, Any]) -> list[str]:
     return urls
 
 
+def _should_fallback_image_error(exc: ApiError) -> bool:
+    if exc.code in {
+        "billing",
+        "upstream_credentials_invalid",
+        "upstream_forbidden",
+        "model_unavailable",
+    }:
+        return True
+    if exc.status in {401, 402, 403}:
+        return True
+    if exc.status < 500:
+        lowered = str(exc).lower()
+        if any(
+            kw in lowered
+            for kw in ("quota", "balance", "insufficient", "credit", "resource package")
+        ):
+            return True
+    return False
+
+
 class ImageService:
     """Executes image generations across Google, ModelArk, Meta, Kling, and OpenAI."""
 
@@ -968,6 +988,7 @@ class ImageService:
             prefix="img",
         )
         job_id = str(job["id"])
+        fallback_meta: dict[str, Any] | None = None
         try:
             if use_fal:
                 images = await self._generate_kling_fal(spec, settings, data)
@@ -978,7 +999,29 @@ class ImageService:
             elif spec.provider == "modelark":
                 images = await self._generate_modelark(spec, settings, data)
             elif spec.provider == "kling":
-                images = await self._generate_kling(spec, settings, data)
+                try:
+                    images = await self._generate_kling(spec, settings, data)
+                except ApiError as exc:
+                    can_fallback = (
+                        raw_route == ""
+                        and settings.auto_gateway_fallback
+                        and settings.fal_configured
+                        and spec.id in FAL_IMAGE_MODELS
+                        and _should_fallback_image_error(exc)
+                    )
+                    if not can_fallback:
+                        raise
+                    logger.warning(
+                        "Direct Kling image rejected '%s' (%s); falling back to fal.ai",
+                        spec.id,
+                        exc.code,
+                    )
+                    images = await self._generate_kling_fal(spec, settings, data)
+                    fallback_meta = {
+                        "route": "fal",
+                        "fallback_from": "kling",
+                        "fallback_reason": exc.code,
+                    }
             elif spec.provider == "openai":
                 images = await self._generate_openai(spec, settings, data)
             else:
@@ -990,13 +1033,15 @@ class ImageService:
                 saved_outputs.append(
                     {"index": idx, "mime_type": mime, "variants": ["image"]}
                 )
-            self.provider_jobs.update(
-                job_id,
-                status="completed",
-                provider_status="completed",
-                progress=100,
-                outputs=saved_outputs,
-            )
+            update_kwargs: dict[str, Any] = {
+                "status": "completed",
+                "provider_status": "completed",
+                "progress": 100,
+                "outputs": saved_outputs,
+            }
+            if fallback_meta:
+                update_kwargs["metadata"] = fallback_meta
+            self.provider_jobs.update(job_id, **update_kwargs)
             updated = self.provider_jobs.get(job_id) or job
             return self.serialize_job(updated), images
         except Exception as exc:
@@ -1010,11 +1055,14 @@ class ImageService:
 
     @staticmethod
     def serialize_job(job: dict[str, Any]) -> dict[str, Any]:
+        meta = job.get("metadata") or {}
+        route = str(meta.get("route") or ("fal" if job["provider"] == "fal" else "direct"))
         return {
             "id": job["id"],
             "object": "image.job",
             "model": job["model"],
-            "provider": job["provider"],
+            "provider": "fal" if route == "fal" else job["provider"],
+            "route": route,
             "task": job["task"],
             "status": job["status"],
             "provider_status": job.get("provider_status"),
@@ -1022,6 +1070,7 @@ class ImageService:
             "created_at": job["created_at"],
             "outputs": job.get("outputs") or [],
             "error": job.get("error"),
+            "metadata": meta,
         }
 
     def list_jobs(self, limit: int = 50) -> list[dict[str, Any]]:

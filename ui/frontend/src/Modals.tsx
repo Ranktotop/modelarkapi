@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import type { JSX } from "react";
-import { billingParty, providerLabel } from "./capabilities";
+import { billingParty, jobSourceRoute, providerLabel } from "./capabilities";
 import { Icon } from "./icons";
 import {
   formatCostSummary,
@@ -363,6 +363,13 @@ export function JobDetailsModal({
   const modeId = request.ui_mode || job.mode;
   const caps = config.models.find(option => option.id === modelId)?.capabilities;
   const duration = request.duration ?? (typeof request.seconds === "number" ? request.seconds : undefined);
+  const source = jobSourceRoute(job);
+  const sourceLabel =
+    source.route === "fal"
+      ? source.fallbackFrom
+        ? `fal.ai (Auto-Fallback von ${source.fallbackFrom})`
+        : "fal.ai (Gateway)"
+      : "Direkt";
   const failed = provider.status === "failed";
   const errorMessage = provider.error?.message
     || (failed ? "Der Anbieter hat keine Fehlermeldung mitgeliefert." : "");
@@ -412,10 +419,20 @@ export function JobDetailsModal({
             <h3>Konfiguration</h3>
             <div className="hf-detail-grid">
               <DetailRow label="Anbieter" value={providerLabel(caps)} />
-              <DetailRow label="Modell" value={modelLabel} />
+              <DetailRow label="Quelle" value={sourceLabel} />
+              <DetailRow label="Modell" value={`${modelLabel} / ${source.label}`} />
               {typeof request.task === "string" && <DetailRow label="Task" value={request.task} />}
               {caps?.backend && (
-                <DetailRow label="Backend" value={caps.backend === "vertex" ? "Vertex AI" : "Gemini API"} />
+                <DetailRow
+                  label="Backend"
+                  value={
+                    caps.backend === "fal"
+                      ? "fal.ai (Gateway)"
+                      : caps.backend === "vertex"
+                        ? "Vertex AI"
+                        : "Gemini API"
+                  }
+                />
               )}
               <DetailRow label="Workflow" value={modeLabels[String(modeId)] || String(modeId)} />
               {job.modality !== "image" && (

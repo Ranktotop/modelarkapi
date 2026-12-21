@@ -14,6 +14,7 @@ import {
   filterModelsByModality,
   groupModels,
   hasParameter,
+  jobSourceRoute,
   lockedValue,
   MODE_TASKS,
   modeUnavailable,
@@ -346,10 +347,15 @@ function Studio({
 
   const selectedModel = videoModels.find(option => option.id === model);
   const availableRoutes = selectedModel?.routing?.available_routes ?? [];
-  const activeRoute =
-    selectedRoute && availableRoutes.includes(selectedRoute)
-      ? selectedRoute
+  const defaultRouteChoice =
+    availableRoutes.length > 1
+      ? "auto"
       : selectedModel?.routing?.default_route ?? null;
+  const routeChoices = availableRoutes.length > 1 ? ["auto", ...availableRoutes] : availableRoutes;
+  const activeRoute =
+    selectedRoute && routeChoices.includes(selectedRoute)
+      ? selectedRoute
+      : defaultRouteChoice;
   const capabilities = effectiveCapabilities(selectedModel, activeRoute);
   const task = MODE_TASKS[mode] ?? mode;
   const provider = providerOf(capabilities);
@@ -422,9 +428,11 @@ function Studio({
     setModel(modelId);
     setDraftTaskId(null);
     const next = videoModels.find(option => option.id === modelId);
-    setSelectedRoute(next?.routing?.default_route ?? null);
+    const nextAvail = next?.routing?.available_routes ?? [];
+    const nextRoute = nextAvail.length > 1 ? "auto" : next?.routing?.default_route ?? null;
+    setSelectedRoute(nextRoute);
     if (!next) return;
-    const nextCaps = effectiveCapabilities(next, next.routing?.default_route ?? null);
+    const nextCaps = effectiveCapabilities(next, nextRoute);
     const nextMode = modeUnavailable(nextCaps, mode)
       ? availableModes(nextCaps, MODES).find(item => !modeUnavailable(nextCaps, item.id))?.id ?? "text"
       : mode;
@@ -1119,15 +1127,22 @@ function Studio({
                   disabled={!videoModels.length}
                   fx={config.pricing_fx}
                 />
-                {availableRoutes.length > 1 && (
+                {routeChoices.length > 1 && (
                   <div className="hf-route-bar" role="group" aria-label="API-Route wählen">
                     <span className="hf-route-label">Route</span>
                     <div className="hf-route-pills">
-                      {availableRoutes.map(rt => (
+                      {routeChoices.map(rt => (
                         <button
                           key={rt}
                           type="button"
                           className={`hf-route-pill ${activeRoute === rt ? "active" : ""}`}
+                          title={
+                            rt === "auto"
+                              ? config.auto_gateway_fallback !== false
+                                ? "Direkt zuerst, bei Quota-/Zugriffsfehler automatischer Fallback auf Proxy"
+                                : "Direkt zuerst (automatischer Proxy-Fallback in Einstellungen deaktiviert)"
+                              : undefined
+                          }
                           onClick={() => setSelectedRoute(rt)}
                         >
                           {routeLabel(rt)}
@@ -1683,6 +1698,7 @@ function Studio({
                         : "";
                   const draftEligible = canUpgradeDraft(jobCaps, job);
                   const variants = resultVariants(job.provider.outputs);
+                  const source = jobSourceRoute(job);
 
                   return (
                     <article className={`hf-gen-card view-${feedView}`} key={job.id}>
@@ -1755,9 +1771,19 @@ function Studio({
                       {/* Higgsfield-style Right Metadata Card */}
                       <div className="hf-gen-meta">
                         <div className="hf-gen-meta-top">
-                          <span className="hf-gen-model-chip">
+                          <span
+                            className="hf-gen-model-chip"
+                            title={
+                              source.fallbackFrom
+                                ? `Automatischer Proxy-Fallback (${source.fallbackFrom} → ${source.label})`
+                                : `Quelle: ${source.label}`
+                            }
+                          >
                             <ProviderMark provider={jobProvider} />
                             <span>{modelLabelOf(job)}</span>
+                            <span className={`hf-source-route-tag route-${source.route}`}>
+                              / {source.label}
+                            </span>
                           </span>
                           <StatusPill status={job.provider.status} />
                         </div>

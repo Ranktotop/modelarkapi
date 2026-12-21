@@ -68,19 +68,27 @@ export function SettingsWorkspace({ user, onConfigChanged }: SettingsWorkspacePr
   const [refRetentionInput, setRefRetentionInput] = useState("24");
   const [savingRetention, setSavingRetention] = useState(false);
 
+  // Per-user proxy gateway fallback setting
+  const [autoGatewayFallback, setAutoGatewayFallback] = useState(true);
+  const [savingRouting, setSavingRouting] = useState(false);
+
   const loadAll = useCallback(async () => {
     setError("");
     setLoading(true);
     try {
-      const [meRes, provRes, tokRes] = await Promise.all([
+      const [meRes, provRes, tokRes, routingRes] = await Promise.all([
         api<{ user: SessionUser; vault_key_source: string; public_base_url: string }>("/api/settings/me"),
         api<{ data: VaultProviderEntry[] }>("/api/settings/providers"),
         api<{ data: VaultToken[] }>("/api/settings/tokens"),
+        api<{ auto_gateway_fallback: boolean }>("/api/settings/routing").catch(() => ({
+          auto_gateway_fallback: true,
+        })),
       ]);
       setVaultKeySource(meRes.vault_key_source || "");
       setPublicBaseUrl(meRes.public_base_url || "");
       setProviders(provRes.data || []);
       setTokens(tokRes.data || []);
+      setAutoGatewayFallback(Boolean(routingRes.auto_gateway_fallback));
       if (isAdmin) {
         const [usersRes, retRes] = await Promise.all([
           api<{ data: AdminUser[] }>("/api/admin/users"),
@@ -131,6 +139,29 @@ export function SettingsWorkspace({ user, onConfigChanged }: SettingsWorkspacePr
       setError(err instanceof Error ? err.message : "Speichern fehlgeschlagen");
     } finally {
       setSavingProvider(null);
+    }
+  }
+
+  async function toggleAutoGatewayFallback(nextValue: boolean) {
+    setSavingRouting(true);
+    setError("");
+    setNotice("");
+    try {
+      const updated = await api<{ auto_gateway_fallback: boolean }>("/api/settings/routing", {
+        method: "PUT",
+        body: JSON.stringify({ auto_gateway_fallback: nextValue }),
+      });
+      setAutoGatewayFallback(Boolean(updated.auto_gateway_fallback));
+      setNotice(
+        updated.auto_gateway_fallback
+          ? "Automatischer Proxy-Fallback aktiviert: Bei Quota- oder Zugangs-Fehlern wird automatisch auf das Gateway ausgewichen."
+          : "Automatischer Proxy-Fallback deaktiviert.",
+      );
+      await onConfigChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Einstellung konnte nicht gespeichert werden");
+    } finally {
+      setSavingRouting(false);
     }
   }
 
@@ -647,6 +678,23 @@ export function SettingsWorkspace({ user, onConfigChanged }: SettingsWorkspacePr
                           </p>
                         </div>
                       </div>
+                      <label className="hf-fallback-toggle-card">
+                        <div className="hf-fallback-toggle-copy">
+                          <strong>Automatisch auf Proxy zurückfallen</strong>
+                          <span>
+                            Wenn ein direkter Anbieter wegen leerer Quota, fehlendem Guthaben oder fehlendem
+                            Modell-Zugang ablehnt, wird die Anfrage automatisch über ein verfügbares Gateway
+                            (z.&nbsp;B. fal.ai) ausgeführt.
+                          </span>
+                        </div>
+                        <input
+                          type="checkbox"
+                          className="hf-switch-input"
+                          checked={autoGatewayFallback}
+                          disabled={savingRouting}
+                          onChange={e => void toggleAutoGatewayFallback(e.target.checked)}
+                        />
+                      </label>
                       <div className="hf-provider-grid">
                         {gatewayProviders.map(renderProviderCard)}
                       </div>

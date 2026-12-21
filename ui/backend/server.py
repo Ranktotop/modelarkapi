@@ -833,10 +833,18 @@ def create_app(
         except httpx.HTTPError:
             pass
         retention = await sync_retention()
+        auto_gateway_fallback = True
+        try:
+            rt_st, rt_body = await proxy_user_json(request, "GET", "/vault/settings/routing")
+            if rt_st == 200 and isinstance(rt_body, dict) and "auto_gateway_fallback" in rt_body:
+                auto_gateway_fallback = bool(rt_body["auto_gateway_fallback"])
+        except httpx.HTTPError:
+            pass
         return {
             "models": selectable_models,
             "job_ttl_seconds": retention["effective_job_ttl_seconds"],
             "retention": retention,
+            "auto_gateway_fallback": auto_gateway_fallback,
             "prompt_optimizer": opt_status,
             "pricing_fx": (pricing_meta or {}).get("fx"),
             "pricing_meta": pricing_meta,
@@ -973,6 +981,18 @@ def create_app(
         status, body = await proxy_user_json(request, "GET", "/vault/settings/retention")
         if status == 200 and isinstance(body, dict):
             return JSONResponse(build_retention_response(body), status_code=200)
+        return JSONResponse(body, status_code=status)
+
+    @app.get("/api/settings/routing")
+    async def settings_get_routing(request: Request) -> JSONResponse:
+        status, body = await proxy_user_json(request, "GET", "/vault/settings/routing")
+        return JSONResponse(body, status_code=status)
+
+    @app.put("/api/settings/routing")
+    async def settings_put_routing(request: Request) -> JSONResponse:
+        status, body = await proxy_user_json(
+            request, "PUT", "/vault/settings/routing", json=await request.json()
+        )
         return JSONResponse(body, status_code=status)
 
     @app.put("/api/admin/settings/retention")

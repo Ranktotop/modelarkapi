@@ -246,6 +246,7 @@ export type StudioConfig = {
   models: StudioModel[];
   job_ttl_seconds: number;
   retention?: RetentionSettings;
+  auto_gateway_fallback?: boolean;
   prompt_optimizer?: PromptOptimizerStatus;
   pricing_fx?: PricingFx | null;
   pricing_meta?: PricingMeta | null;
@@ -254,10 +255,13 @@ export type StudioConfig = {
 export type ProviderVideo = {
   id: string;
   status: "queued" | "in_progress" | "completed" | "failed";
+  provider?: string;
+  route?: string;
   provider_status?: string;
   progress?: number;
   last_frame_available?: boolean;
   error?: { message?: string; code?: string };
+  metadata?: Record<string, unknown>;
   outputs?: {
     index: number;
     variants?: string[];
