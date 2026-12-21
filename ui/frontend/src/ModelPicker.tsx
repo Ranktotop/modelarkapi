@@ -34,6 +34,7 @@ export function ModelPicker({
       ? window.matchMedia("(max-width: 900px)").matches
       : false,
   );
+  const [desktopPos, setDesktopPos] = useState<{ top: number; left: number } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -68,6 +69,19 @@ export function ModelPicker({
 
   useEffect(() => {
     if (!open) return;
+    const updatePosition = () => {
+      if (isMobile || variant !== "card" || !containerRef.current || typeof window === "undefined") {
+        setDesktopPos(null);
+        return;
+      }
+      const rect = containerRef.current.getBoundingClientRect();
+      const popoverWidth = Math.min(490, window.innerWidth - 32);
+      const popoverMaxH = Math.min(560, window.innerHeight - 100);
+      const left = Math.max(16, Math.min(rect.right + 14, window.innerWidth - popoverWidth - 16));
+      const top = Math.max(72, Math.min(rect.top, window.innerHeight - popoverMaxH - 16));
+      setDesktopPos({ top, left });
+    };
+    updatePosition();
     const focusTimer = !isMobile
       ? window.setTimeout(() => searchRef.current?.focus(), 20)
       : undefined;
@@ -84,12 +98,16 @@ export function ModelPicker({
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("mousedown", onClickOutside);
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
     return () => {
       if (focusTimer !== undefined) window.clearTimeout(focusTimer);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("mousedown", onClickOutside);
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
     };
-  }, [open, isMobile]);
+  }, [open, isMobile, variant]);
 
   const selectedProvider = providerOf(selected?.capabilities);
   const selectedBadges = modelSummaryBadges(selected?.capabilities);
@@ -175,6 +193,7 @@ export function ModelPicker({
             <div
               ref={popoverRef}
               className={`hf-model-popover variant-${variant}`}
+              style={!isMobile && variant === "card" && desktopPos ? desktopPos : undefined}
               role="dialog"
               aria-label="Modell auswählen"
             >
@@ -295,7 +314,7 @@ export function ModelPicker({
             </div>
           </>
         );
-        return isMobile && typeof document !== "undefined"
+        return typeof document !== "undefined"
           ? createPortal(popoverContent, document.body)
           : popoverContent;
       })()}

@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "ai-studio-shell-";
-const CACHE_NAME = `${CACHE_PREFIX}v4`;
+const CACHE_NAME = `${CACHE_PREFIX}v5`;
 const SHELL_URLS = [
   "/",
   "/manifest.webmanifest",
