@@ -260,6 +260,7 @@ export function ProviderMark({ provider }: { provider: string }) {
     alibaba: "HW",
     meta: "M",
     openai: "OA",
+    fal: "FL",
   };
   return (
     <span className={`provider-mark provider-${provider}`} aria-hidden="true">

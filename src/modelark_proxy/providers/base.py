@@ -21,18 +21,44 @@ MODEL_PREFIXES: tuple[tuple[str, str], ...] = (
 )
 # Namespaces clients may put in front of a model ID, e.g. LiteLLM's `openai/`.
 MODEL_NAMESPACES = ("openai/", "google/", "kling/", "modelark/", "alibaba/", "meta/")
+# Configured gateway route identifiers (extensible for e.g. openrouter later).
+GATEWAY_ROUTES: tuple[str, ...] = ("fal",)
+ROUTE_NAMESPACES: tuple[str, ...] = ("direct", *GATEWAY_ROUTES)
 
 
 class ProviderUnavailable(LookupError):
     """The model belongs to a provider this proxy has not configured."""
 
 
-def strip_model_namespace(model: str) -> str:
-    model = model.strip()
+def parse_model_route(model: str) -> tuple[str | None, str]:
+    """Split an optional route prefix (`fal/`, `direct/`) from a model ID.
+
+    Handles LiteLLM's outer `openai/` wrapper as well as provider namespaces:
+    - `openai/fal/kling-4.5-preview` -> `("fal", "kling-4.5-preview")`
+    - `fal/kling-4.5-preview` -> `("fal", "kling-4.5-preview")`
+    - `direct/kling-4.5-preview` -> `("direct", "kling-4.5-preview")`
+    - `openai/kling-4.5-preview` -> `(None, "kling-4.5-preview")`
+    """
+    cleaned = model.strip()
+    if cleaned.startswith("openai/"):
+        cleaned = cleaned[len("openai/") :]
+    route: str | None = None
+    for candidate in ROUTE_NAMESPACES:
+        prefix = f"{candidate}/"
+        if cleaned.startswith(prefix):
+            route = candidate
+            cleaned = cleaned[len(prefix) :]
+            break
     for namespace in MODEL_NAMESPACES:
-        if model.startswith(namespace):
-            return model[len(namespace) :]
-    return model
+        if cleaned.startswith(namespace):
+            cleaned = cleaned[len(namespace) :]
+            break
+    return route, cleaned
+
+
+def strip_model_namespace(model: str) -> str:
+    _, bare = parse_model_route(model)
+    return bare
 
 
 def provider_name_for(model: str) -> str:
@@ -68,24 +94,77 @@ class VideoProvider(Protocol):
     ) -> StreamingResponse | JSONResponse: ...
 
 
-class ProviderRegistry:
-    def __init__(self, providers: list[VideoProvider]) -> None:
-        self.providers = {provider.name: provider for provider in providers}
+class VideoGateway(VideoProvider, Protocol):
+    def supports_video_model(self, model: str) -> bool: ...
 
-    def for_model(self, model: str) -> VideoProvider:
-        name = provider_name_for(model)
-        provider = self.providers.get(name)
-        if provider is None:
-            raise ProviderUnavailable(
-                f"Model '{strip_model_namespace(model)}' needs the '{name}' "
-                "provider, which is not configured on this proxy"
-            )
-        return provider
+    async def list_models(self) -> list[dict[str, Any]]: ...
+
+
+class ProviderRegistry:
+    def __init__(
+        self,
+        providers: list[VideoProvider],
+        gateways: list[VideoGateway] | None = None,
+    ) -> None:
+        self.providers = {provider.name: provider for provider in providers}
+        self.gateways = {gateway.name: gateway for gateway in (gateways or [])}
+
+    @property
+    def all_providers(self) -> dict[str, VideoProvider]:
+        return {**self.providers, **self.gateways}
+
+    def for_model(self, model: str, *, route: str | None = None) -> VideoProvider:
+        ns_route, bare = parse_model_route(model)
+        requested = (route or "").strip().lower() or ns_route
+        if requested == "auto":
+            requested = None
+        direct_name = provider_name_for(bare)
+
+        if requested == "direct":
+            provider = self.providers.get(direct_name)
+            if provider is None:
+                raise ProviderUnavailable(
+                    f"Model '{bare}' requested direct route '{direct_name}', "
+                    "which is not configured on this proxy"
+                )
+            return provider
+
+        if requested is not None:
+            if requested not in GATEWAY_ROUTES:
+                raise ProviderUnavailable(
+                    f"Unknown gateway route '{requested}' for model '{bare}'"
+                )
+            gateway = self.gateways.get(requested)
+            if gateway is None:
+                raise ProviderUnavailable(
+                    f"Model '{bare}' requested gateway '{requested}', "
+                    "which is not configured on this proxy"
+                )
+            if not gateway.supports_video_model(bare):
+                raise ProviderUnavailable(
+                    f"Gateway '{requested}' does not support model '{bare}'"
+                )
+            return gateway
+
+        # Default policy: Direct provider always wins; gateways act as fallback.
+        direct = self.providers.get(direct_name)
+        if direct is not None:
+            return direct
+        for gateway in self.gateways.values():
+            if gateway.supports_video_model(bare):
+                return gateway
+        raise ProviderUnavailable(
+            f"Model '{bare}' needs the '{direct_name}' "
+            "provider (or a configured gateway), which is not configured on this proxy"
+        )
 
     def for_video(self, video_id: str) -> VideoProvider:
         for provider in self.providers.values():
             if provider.owns_video(video_id):
                 return provider
+        for gateway in self.gateways.values():
+            if gateway.owns_video(video_id):
+                return gateway
         provider = self.providers.get(DEFAULT_PROVIDER)
         if provider is None:
             raise ProviderUnavailable(f"Video '{video_id}' is not known to this proxy")

@@ -50,3 +50,9 @@ Details: [plan.md](plan.md) · Recherche: [research/](research/)
 - [x] T28: LiteLLM-Ende-zu-Ende-Suite (zwei LiteLLM-Versionen) (M)
 - [x] T29: Dokumentation und Konfiguration (M)
 - [ ] **Checkpoint: Fertig**
+
+## Phase 7: Proxy-Gateways (Direct Standard, Gateway Fallback & Routenwahl)
+- [x] G1: Generisches Gateway-Routing (`direct` Standard, Gateway als Fallback, `route`-Feld & `<route>/<model>`-Namespace), Vault-Integration & UI-Routenwahl
+- [x] G2: fal.ai-Gateway für Kling Video (inkl. 4.5 Preview + Draft→1080p, 3.0, 3.0 Turbo, 3.0 Omni/o3, O1, 2.6, 2.5 Turbo) und Kling Image
+- [ ] G3: OpenRouter-Gateway ergänzen (Prompt-Optimierer-LLMs + Bildmodelle über `OPENROUTER_API_KEY`, Live-Pricing über `/api/v1/models`)
+- [ ] G4: Weitere Provider/Modelle bei Bedarf über fal.ai anbinden (z. B. Seedance, Veo, Flux)

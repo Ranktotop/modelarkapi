@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { groupModels, modelSummaryBadges, providerLabel, providerOf } from "./capabilities";
+import { groupModels, modelSummaryBadges, providerLabel, providerOf, routeLabel } from "./capabilities";
 import { Icon, ProviderMark } from "./icons";
 import { formatModelPickerRate } from "./pricing";
 import type { PricingFx, StudioModel } from "./types";
@@ -116,6 +116,9 @@ export function ModelPicker({
             <div className="hf-model-card-meta">
               <span className="hf-model-eyebrow">
                 Modell · {providerLabel(selected?.capabilities)}
+                {selected?.routing?.default_route && selected.routing.default_route !== "direct"
+                  ? ` · via ${routeLabel(selected.routing.default_route)}`
+                  : ""}
               </span>
               <strong className="hf-model-name">
                 {selected?.label || "Kein Modell verfügbar"}
@@ -250,6 +253,21 @@ export function ModelPicker({
                                 <span key={tag} className={`hf-badge status-${tag.toLowerCase()}`}>{tag}</span>
                               ))}
                               {option.virtual && <span className="hf-badge status-tool">TOOL</span>}
+                              {option.routing && option.routing.available_routes.length > 1 ? (
+                                <span
+                                  className="hf-badge status-gateway"
+                                  title="Direkt & Gateway verfügbar"
+                                >
+                                  {option.routing.available_routes.map(routeLabel).join(" · ")}
+                                </span>
+                              ) : option.routing?.default_route && option.routing.default_route !== "direct" ? (
+                                <span
+                                  className="hf-badge status-gateway"
+                                  title={`Läuft über ${routeLabel(option.routing.default_route)}`}
+                                >
+                                  via {routeLabel(option.routing.default_route)}
+                                </span>
+                              ) : null}
                               {priceBadge && (
                                 <span className="hf-model-price-chip" title={priceBadge.title}>
                                   {priceBadge.chip}

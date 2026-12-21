@@ -29,6 +29,7 @@ services:
       META_API_KEY: ${META_API_KEY:-}
       META_BASE_URL: ${META_BASE_URL:-https://api.meta.ai/v1}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      FAL_API_KEY: ${FAL_API_KEY:-}
       VAULT_MASTER_KEY: ${VAULT_MASTER_KEY:-}
       ASSET_JOB_DB: /app/state/proxy-jobs.db
       PROVIDER_JOB_DB: /app/state/provider-jobs.db

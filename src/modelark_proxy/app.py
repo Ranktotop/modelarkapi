@@ -35,15 +35,18 @@ from .assets import AssetAPIError, AssetClient
 from .client import ModelArkClient, ModelArkError
 from .config import Settings
 from .credentials import (
+    LABELS as CREDENTIAL_LABELS,
     CredentialMonitor,
     ProviderCredentialsError,
     alibaba_check,
+    fal_check,
     google_check,
     kling_check,
     meta_check,
     modelark_check,
     openai_check,
 )
+from .gateways import FalClient, FalVideoGateway
 from .downloads import host_is_public, system_resolver
 from .errors import ApiError, openai_error
 from .google_auth import TokenSource, VertexTokenSource
@@ -67,6 +70,7 @@ from .providers import (
     DEFAULT_PROVIDER,
     ProviderRegistry,
     ProviderUnavailable,
+    VideoGateway,
     VideoProvider,
     seedance,
     strip_model_namespace,
@@ -357,6 +361,7 @@ def create_app(
     kling_transport: httpx.AsyncBaseTransport | None = None,
     alibaba_transport: httpx.AsyncBaseTransport | None = None,
     meta_transport: httpx.AsyncBaseTransport | None = None,
+    fal_transport: httpx.AsyncBaseTransport | None = None,
     image_transport: httpx.AsyncBaseTransport | None = None,
     vertex_token_source: TokenSource | None = None,
     reference_transport: httpx.AsyncBaseTransport | None = None,
@@ -378,6 +383,7 @@ def create_app(
     kling_http = httpx.AsyncClient(timeout=check_timeout, transport=kling_transport)
     alibaba_http = httpx.AsyncClient(timeout=check_timeout, transport=alibaba_transport)
     meta_http = httpx.AsyncClient(timeout=check_timeout, transport=meta_transport)
+    fal_http = httpx.AsyncClient(timeout=check_timeout, transport=fal_transport)
     if vertex_token_source is None and settings.vertex_project:
         vertex_token_source = VertexTokenSource(
             Path(settings.google_application_credentials)
@@ -408,6 +414,9 @@ def create_app(
             else None,
             "meta": meta_check(settings, meta_http)
             if settings.meta_configured
+            else None,
+            "fal": fal_check(settings, fal_http)
+            if settings.fal_configured
             else None,
         },
         validate=validate_startup_credentials,
@@ -547,6 +556,14 @@ def create_app(
             max_keepalive_connections=settings.max_keepalive_connections,
         ),
     )
+    fal_api = httpx.AsyncClient(
+        timeout=settings.request_timeout_seconds,
+        transport=fal_transport,
+        limits=httpx.Limits(
+            max_connections=settings.max_upstream_connections,
+            max_keepalive_connections=settings.max_keepalive_connections,
+        ),
+    )
     openai_http = httpx.AsyncClient(timeout=check_timeout)
     image_http = httpx.AsyncClient(
         timeout=180.0,
@@ -576,7 +593,19 @@ def create_app(
                 download_transport or meta_transport,
             )
         )
-    providers = ProviderRegistry(enabled_providers)
+    enabled_gateways: list[VideoGateway] = []
+    if settings.fal_configured:
+        enabled_gateways.append(
+            FalVideoGateway(
+                settings,
+                FalClient(settings, fal_api),
+                provider_jobs,
+                outputs,
+                references,
+                download_transport or fal_transport,
+            )
+        )
+    providers = ProviderRegistry(enabled_providers, enabled_gateways)
     vault = VaultStore(settings)
 
     def _retention_payload() -> dict[str, Any]:
@@ -630,14 +659,14 @@ def create_app(
         owned_clients: tuple[Any, ...] = ()
 
         def is_enabled(self, name: str) -> bool:
-            if name not in self.providers.providers:
+            if name not in self.providers.all_providers:
                 return False
             if self.user_id is None:
                 return credentials.enabled(name)
             return True
 
         def require(self, name: str) -> None:
-            if name not in self.providers.providers:
+            if name not in self.providers.all_providers:
                 raise ProviderUnavailable(f"The '{name}' provider is not configured")
             if self.user_id is None or name not in self.user_overridden:
                 if credentials.enabled(name):
@@ -775,9 +804,22 @@ def create_app(
                 )
             )
 
+        user_gateways: list[VideoGateway] = []
+        if effective.fal_configured:
+            user_gateways.append(
+                FalVideoGateway(
+                    effective,
+                    FalClient(effective, fal_api),
+                    provider_jobs,
+                    outputs,
+                    references,
+                    download_transport or fal_transport,
+                )
+            )
+
         return _Runtime(
             settings=effective,
-            providers=ProviderRegistry(user_enabled),
+            providers=ProviderRegistry(user_enabled, user_gateways),
             ark=user_ark,
             assets=user_assets,
             user_id=user_id,
@@ -871,13 +913,13 @@ def create_app(
             if not any(
                 map(
                     credentials.enabled,
-                    ("modelark", "google", "kling", "alibaba", "meta"),
+                    ("modelark", "google", "kling", "alibaba", "meta", "fal"),
                 )
             ):
                 logger.warning(
                     "No video provider is configured; set ARK_API_KEY, "
                     "GEMINI_API_KEY/VERTEX_PROJECT, KLING_API_KEY, ALIBABA_API_KEY, "
-                    "or META_API_KEY"
+                    "META_API_KEY, or FAL_API_KEY"
                 )
             if validate_startup_credentials:
                 await credentials.refresh()
@@ -930,6 +972,8 @@ def create_app(
             await alibaba_http.aclose()
             await meta_api.aclose()
             await meta_http.aclose()
+            await fal_api.aclose()
+            await fal_http.aclose()
             await openai_http.aclose()
             await image_http.aclose()
 
@@ -1123,7 +1167,7 @@ def create_app(
         ]
 
     async def collect_models() -> list[dict[str, Any]]:
-        """Models of every usable provider; fails only if none can answer."""
+        """Models of every usable provider & gateway; fails only if none can answer."""
         rt = active_runtime()
         sources = [
             (name, loader)
@@ -1136,16 +1180,60 @@ def create_app(
             )
             if rt.is_enabled(name) and name in rt.providers.providers
         ]
+        gateway_sources = [
+            (gw_name, gw)
+            for gw_name, gw in rt.providers.gateways.items()
+            if rt.is_enabled(gw_name)
+        ]
+        total_sources = len(sources) + len(gateway_sources)
         models: list[dict[str, Any]] = []
+        by_id: dict[str, dict[str, Any]] = {}
         failures: list[Exception] = []
         for name, loader in sources:
             try:
                 rt.require(name)
-                models.extend(await loader())
+                for item in await loader():
+                    models.append(item)
+                    by_id[item["id"]] = item
             except (ProviderCredentialsError, ApiError, HTTPException) as exc:
                 logger.warning("Model discovery for %s failed: %s", name, exc)
                 failures.append(exc)
-        if failures and len(failures) == len(sources):
+        for gw_name, gateway in gateway_sources:
+            try:
+                rt.require(gw_name)
+                gw_label = f"{CREDENTIAL_LABELS.get(gw_name, gw_name)} (Gateway)"
+                for gw_model in await gateway.list_models():
+                    mid = gw_model["id"]
+                    if mid in by_id:
+                        existing = by_id[mid]
+                        direct_owner = str(existing.get("owned_by") or "direct")
+                        direct_label = f"{CREDENTIAL_LABELS.get(direct_owner, direct_owner)} (Direkt)"
+                        routing = existing.setdefault(
+                            "routing",
+                            {
+                                "default_route": "direct",
+                                "available_routes": ["direct"],
+                                "routes": {"direct": {"label": direct_label}},
+                            },
+                        )
+                        if gw_name not in routing["available_routes"]:
+                            routing["available_routes"].append(gw_name)
+                        routing["routes"][gw_name] = {
+                            "label": gw_label,
+                            "capabilities": gw_model["capabilities"],
+                        }
+                    else:
+                        gw_model["routing"] = {
+                            "default_route": gw_name,
+                            "available_routes": [gw_name],
+                            "routes": {gw_name: {"label": gw_label}},
+                        }
+                        models.append(gw_model)
+                        by_id[mid] = gw_model
+            except (ProviderCredentialsError, ApiError, HTTPException) as exc:
+                logger.warning("Model discovery for gateway %s failed: %s", gw_name, exc)
+                failures.append(exc)
+        if failures and len(failures) == total_sources:
             raise failures[0]
         models.extend(list_image_models(rt.settings))
         for model in models:
@@ -1221,6 +1309,7 @@ def create_app(
         format: str = "yaml",
         api_base: str | None = None,
         name_template: str = "{family_slug}_api",
+        include_routes: bool = False,
     ):
         base = api_base or (
             f"{settings.public_base_url.rstrip('/')}/v1"
@@ -1235,6 +1324,7 @@ def create_app(
                 api_base=base,
                 public_base_url=settings.public_base_url,
                 name_template=name_template,
+                include_routes=include_routes,
             )
         except (KeyError, IndexError) as exc:
             raise TranslationError(
@@ -1446,7 +1536,15 @@ def create_app(
             if not await host_is_public(host, webhook_resolver):
                 raise TranslationError("webhook_url must resolve to a public address")
         rt = active_runtime()
-        provider = rt.providers.for_model(model)
+        requested_route = str(data.get("route") or "").strip() or None
+        # For draft upgrades, automatically route back to the gateway/provider that created the draft.
+        if requested_route is None and data.get("draft_task_id") is not None:
+            draft_internal = decode_video_id(str(data["draft_task_id"]).strip())
+            if draft_internal.startswith("vid-fal-"):
+                requested_route = "fal"
+            elif draft_internal.startswith("vid-kling-"):
+                requested_route = "direct"
+        provider = rt.providers.for_model(model, route=requested_route)
         if provider.name != "modelark" and _requests_real_human(data):
             raise ContractError(
                 "real_human is available for Seedance models only",
@@ -1505,7 +1603,7 @@ def create_app(
 
         videos: list[VideoObject] = []
         warnings: list[dict[str, Any]] = []
-        for name, provider in rt.providers.providers.items():
+        for name, provider in rt.providers.all_providers.items():
             if wanted not in (None, name) or not rt.is_enabled(name):
                 continue
             try:
@@ -2063,6 +2161,10 @@ def create_app(
                 if not effective.openai_configured:
                     return {"provider": provider, "status": "disabled", "message": "Kein Key hinterlegt"}
                 results = await openai_check(effective, openai_http)()
+            elif provider == "fal":
+                if not effective.fal_configured:
+                    return {"provider": provider, "status": "disabled", "message": "Kein Key hinterlegt"}
+                results = await fal_check(effective, fal_http)()
             else:
                 raise VaultError(f"Unbekannter Provider '{provider}'", 404, "unknown_provider")
         finally:

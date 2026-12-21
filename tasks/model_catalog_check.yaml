@@ -1,7 +1,7 @@
 # Tracks the last read-only check of provider model catalogs (video, image, and optimizer LLMs)
 # and same-day pre-redeploy pricing freshness checks per AGENTS.md / CLAUDE.md.
-last_checked_at: "2026-12-18"
-last_price_checked_at: "2026-12-20"
+last_checked_at: "2026-12-21"
+last_price_checked_at: "2026-12-21"
 check_interval_days: 7
 
 prompt_optimizer_defaults:
@@ -39,3 +39,8 @@ providers:
     video: []
     image: [gpt-image-2.6-sunburst, gpt-image-2.6-flare]
     optimizer_llm: gpt-6-luna
+  fal:
+    kind: gateway
+    video: [kling-4.5-preview, kling-3.0-turbo, kling-3.0, kling-3.0-omni, kling-o1, kling-2.6, kling-2.5-turbo]
+    image: [kling-image-v3, kling-image-v3-omni, kling-image-o1]
+    notes: "Live verified via GET https://api.fal.ai/v1/models?expand=openapi-3.0 (2026-12-21)."

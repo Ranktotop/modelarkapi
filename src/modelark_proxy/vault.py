@@ -58,6 +58,7 @@ class ProviderSpec:
     modalities: tuple[str, ...]
     fields: tuple[ProviderFieldSpec, ...]
     signup_url: str = ""
+    kind: str = "direct"
 
 
 PROVIDER_SPECS: dict[str, ProviderSpec] = {
@@ -250,6 +251,23 @@ PROVIDER_SPECS: dict[str, ProviderSpec] = {
             ),
         ),
     ),
+    "fal": ProviderSpec(
+        id="fal",
+        label="fal.ai (Gateway)",
+        description="Proxy-Gateway für Kling Video (inkl. 4.5 Preview, 3.0, Omni, 2.6, 2.5 Turbo) und Kling Image – aktiv als Fallback ohne direkten Key oder gezielt wählbar.",
+        modalities=("video", "image"),
+        signup_url="https://fal.ai/dashboard/keys",
+        kind="gateway",
+        fields=(
+            ProviderFieldSpec(
+                name="fal_api_key",
+                label="fal.ai API Key",
+                secret=True,
+                required=True,
+                placeholder="key_id:key_secret",
+            ),
+        ),
+    ),
 }
 
 PROVIDER_ORDER: tuple[str, ...] = (
@@ -259,6 +277,7 @@ PROVIDER_ORDER: tuple[str, ...] = (
     "alibaba",
     "meta",
     "openai",
+    "fal",
 )
 
 
@@ -763,6 +782,7 @@ class VaultStore:
             "alibaba": s.alibaba_configured,
             "meta": s.meta_configured,
             "openai": s.openai_configured,
+            "fal": s.fal_configured,
         }.get(provider, False)
 
     def list_user_providers(
@@ -813,6 +833,7 @@ class VaultStore:
                     "id": spec.id,
                     "label": spec.label,
                     "description": spec.description,
+                    "kind": spec.kind,
                     "modalities": list(spec.modalities),
                     "signup_url": spec.signup_url,
                     "source": source,
@@ -850,6 +871,7 @@ class VaultStore:
             effective.alibaba_base_url = ""
             effective.meta_api_key = ""
             effective.openai_api_key = ""
+            effective.fal_api_key = ""
 
         stored = self._get_all_raw_provider_data(user_id)
 
@@ -913,6 +935,10 @@ class VaultStore:
             effective.openai_api_key = d.get("openai_api_key", "")
             if d.get("openai_base_url"):
                 effective.openai_base_url = d["openai_base_url"]
+
+        if "fal" in stored:
+            d = stored["fal"]
+            effective.fal_api_key = d.get("fal_api_key", "")
 
         return effective
 

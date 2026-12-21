@@ -34,6 +34,7 @@ LABELS = {
     "alibaba": "Alibaba Cloud",
     "meta": "Meta",
     "openai": "OpenAI",
+    "fal": "fal.ai",
 }
 
 # (component, error message or None, unreachable)
@@ -322,6 +323,31 @@ def openai_check(settings: Settings, http: httpx.AsyncClient) -> Check:
 
     async def check() -> list[ComponentResult]:
         message, down = await _guarded(timeout, "OPENAI_API_KEY", "OpenAI", account)
+        return [("api_key", message, down)]
+
+    return check
+
+
+def fal_check(settings: Settings, http: httpx.AsyncClient) -> Check:
+    timeout = settings.credential_validation_timeout_seconds
+
+    async def account() -> str | None:
+        if not settings.fal_api_key:
+            return "FAL_API_KEY is not configured"
+        base = settings.fal_api_base_url.rstrip("/")
+        response = await http.get(
+            f"{base}/models/pricing",
+            params={"endpoint_id": "kling/v4.5-preview/text-to-video"},
+            headers={"authorization": f"Key {settings.fal_api_key}"},
+        )
+        if response.is_success:
+            return None
+        if response.status_code >= 500 or response.status_code == 429:
+            raise httpx.HTTPError(f"HTTP {response.status_code}")
+        return f"FAL_API_KEY was rejected with HTTP {response.status_code}"
+
+    async def check() -> list[ComponentResult]:
+        message, down = await _guarded(timeout, "FAL_API_KEY", "fal.ai", account)
         return [("api_key", message, down)]
 
     return check

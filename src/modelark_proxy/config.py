@@ -80,6 +80,17 @@ class Settings(BaseSettings):
     )
     openai_api_key: str = ""
     openai_base_url: str = "https://api.openai.com/v1"
+    fal_api_key: str = ""
+    fal_queue_base_url: str = "https://queue.fal.run"
+    fal_api_base_url: str = "https://api.fal.ai/v1"
+    fal_download_host_suffixes: list[str] = Field(
+        default_factory=lambda: [
+            ".fal.media",
+            ".fal.run",
+            ".fal.ai",
+            ".googleapis.com",
+        ]
+    )
     prompt_optimizer_openai_model: str = "gpt-6-luna"
     prompt_optimizer_google_model: str = "gemini-4-hydrogen"
     vault_db: Path | None = None
@@ -127,6 +138,7 @@ class Settings(BaseSettings):
         "kling_download_host_suffixes",
         "alibaba_download_host_suffixes",
         "meta_download_host_suffixes",
+        "fal_download_host_suffixes",
         mode="before",
     )
     @classmethod
@@ -206,6 +218,10 @@ class Settings(BaseSettings):
     @property
     def openai_configured(self) -> bool:
         return bool(self.openai_api_key)
+
+    @property
+    def fal_configured(self) -> bool:
+        return bool(self.fal_api_key)
 
     @property
     def resolved_vault_db(self) -> Path:

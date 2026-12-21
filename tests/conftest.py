@@ -20,6 +20,8 @@ _PROVIDER_ENV = (
     "ALIBABA_BASE_URL",
     "META_API_KEY",
     "META_BASE_URL",
+    "OPENAI_API_KEY",
+    "FAL_API_KEY",
     "WEBHOOK_SECRET",
 )
 

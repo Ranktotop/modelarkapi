@@ -1,6 +1,6 @@
 // Reads a model's capability document (SPEC section 13). v2 documents decide
 // everything; v1-only documents from older proxies keep the previous rules.
-import type { Job, MediaKind, ModelCapabilities, OutputModality } from "./types";
+import type { Job, MediaKind, ModelCapabilities, OutputModality, StudioModel } from "./types";
 
 export const MODE_TASKS: Record<string, string> = {
   text: "text_to_video",
@@ -22,7 +22,29 @@ const PROVIDER_LABELS: Record<string, string> = {
   alibaba: "Alibaba Cloud",
   meta: "Meta",
   openai: "OpenAI",
+  fal: "fal.ai",
 };
+
+const ROUTE_LABELS: Record<string, string> = {
+  direct: "Direkt",
+  fal: "fal.ai",
+};
+
+export function routeLabel(route: string): string {
+  return ROUTE_LABELS[route] ?? route;
+}
+
+export function effectiveCapabilities(
+  model: StudioModel | undefined,
+  route?: string | null,
+): ModelCapabilities | undefined {
+  if (!model) return undefined;
+  const activeRoute = route || model.routing?.default_route;
+  if (activeRoute && model.routing?.routes?.[activeRoute]?.capabilities) {
+    return model.routing.routes[activeRoute].capabilities;
+  }
+  return model.capabilities;
+}
 
 const V1_PARAMETERS: Record<string, keyof ModelCapabilities> = {
   seconds: "durations",
@@ -52,7 +74,8 @@ export function providerLabel(caps: ModelCapabilities | undefined): string {
 }
 
 // Who bills a generation; Google bills either the Gemini API key or the Cloud project.
-export function billingParty(caps: ModelCapabilities | undefined): string {
+export function billingParty(caps: ModelCapabilities | undefined, route?: string | null): string {
+  if (route === "fal" || caps?.backend === "fal") return "fal.ai (Gateway)";
   const provider = providerOf(caps);
   if (provider === "modelark") return "BytePlus";
   if (provider === "google") return caps?.backend === "vertex" ? "Google Cloud (Vertex AI)" : "Google (Gemini API)";

@@ -442,7 +442,10 @@ def test_vault_providers_include_signup_urls(tmp_path: Path):
     try:
         admin = vault.bootstrap_admin("admin", "super-secret-password")
         providers = vault.list_user_providers(admin["id"])
-        assert len(providers) == 6
+        assert len(providers) == 7
+        by_id = {entry["id"]: entry for entry in providers}
+        assert by_id["fal"]["kind"] == "gateway"
+        assert by_id["kling"]["kind"] == "direct"
         for entry in providers:
             url = entry.get("signup_url")
             assert isinstance(url, str) and url.startswith("https://"), (

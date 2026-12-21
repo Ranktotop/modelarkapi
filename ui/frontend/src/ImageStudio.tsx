@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, fileFromImageUrl, referencePreviewUrl } from "./api";
 import {
+  effectiveCapabilities,
   groupModels,
   parameterDefault,
   parameterValues,
   providerLabel,
+  routeLabel,
 } from "./capabilities";
 import { Icon } from "./icons";
 import { ConfirmModal, StatusPill } from "./Modals";
@@ -40,6 +42,7 @@ export function ImageStudio({
   onOpenSettings,
 }: ImageStudioProps) {
   const [modelId, setModelId] = useState("");
+  const [selectedRoute, setSelectedRoute] = useState<string | null>(null);
   const [prompt, setPrompt] = useState("");
   const [ratio, setRatio] = useState("1:1");
   const [resolution, setResolution] = useState("2K");
@@ -64,7 +67,12 @@ export function ImageStudio({
   const promptInput = useRef<HTMLTextAreaElement>(null);
 
   const selectedModel = models.find(item => item.id === modelId);
-  const caps = selectedModel?.capabilities;
+  const availableRoutes = selectedModel?.routing?.available_routes ?? [];
+  const activeRoute =
+    selectedRoute && availableRoutes.includes(selectedRoute)
+      ? selectedRoute
+      : selectedModel?.routing?.default_route ?? null;
+  const caps = effectiveCapabilities(selectedModel, activeRoute);
   const hasModels = models.length > 0;
 
   const task = references.length > 0 && caps?.tasks?.image_to_image
@@ -95,12 +103,14 @@ export function ImageStudio({
   const selectModel = useCallback((id: string) => {
     setModelId(id);
     const next = models.find(item => item.id === id);
+    setSelectedRoute(next?.routing?.default_route ?? null);
     if (!next) return;
-    setRatio(String(parameterDefault(next.capabilities, "text_to_image", "aspect_ratio") ?? "1:1"));
-    setResolution(String(parameterDefault(next.capabilities, "text_to_image", "resolution") ?? "2K"));
-    setFormat(String(parameterValues(next.capabilities, "text_to_image", "output_format")[0] ?? "png"));
-    setQuality(String(parameterDefault(next.capabilities, "text_to_image", "quality") ?? ""));
-    setBackground(String(parameterDefault(next.capabilities, "text_to_image", "background") ?? ""));
+    const nextCaps = effectiveCapabilities(next, next.routing?.default_route ?? null);
+    setRatio(String(parameterDefault(nextCaps, "text_to_image", "aspect_ratio") ?? "1:1"));
+    setResolution(String(parameterDefault(nextCaps, "text_to_image", "resolution") ?? "2K"));
+    setFormat(String(parameterValues(nextCaps, "text_to_image", "output_format")[0] ?? "png"));
+    setQuality(String(parameterDefault(nextCaps, "text_to_image", "quality") ?? ""));
+    setBackground(String(parameterDefault(nextCaps, "text_to_image", "background") ?? ""));
     setBatchSize(1);
   }, [models]);
 
@@ -221,6 +231,7 @@ export function ImageStudio({
     try {
       const payload = {
         model: modelId,
+        ...(activeRoute ? { route: activeRoute } : {}),
         ui_mode: task,
         ui_modality: "image",
         task,
@@ -475,6 +486,20 @@ export function ImageStudio({
                   disabled={!hasModels}
                   fx={pricingFx}
                 />
+                {availableRoutes.length > 1 && (
+                  <label className="hf-dock-pill select-pill" title="API-Route wählen">
+                    <select
+                      value={activeRoute || "direct"}
+                      disabled={!hasModels}
+                      onChange={event => setSelectedRoute(event.target.value)}
+                      aria-label="API-Route"
+                    >
+                      {availableRoutes.map(rt => (
+                        <option key={rt} value={rt}>Route: {routeLabel(rt)}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <label className="hf-dock-pill select-pill" title="Seitenverhältnis">
                   <Icon name="ratio" />
                   <select

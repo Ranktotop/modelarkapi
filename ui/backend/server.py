@@ -811,6 +811,7 @@ def create_app(
                 "prompt_guide": _guide_id(model),
                 "virtual": bool(model.get("virtual", False)),
                 "pricing": model.get("pricing"),
+                "routing": model.get("routing"),
             }
             for model in models
             if isinstance(model, dict) and model.get("id")

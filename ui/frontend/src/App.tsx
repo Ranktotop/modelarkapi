@@ -8,6 +8,7 @@ import {
   allowedReferenceKinds,
   availableModes,
   canUpgradeDraft,
+  effectiveCapabilities,
   extendsVideos,
   feature,
   filterModelsByModality,
@@ -29,6 +30,7 @@ import {
   referenceLimit,
   resultVariants,
   rolesFor,
+  routeLabel,
 } from "./capabilities";
 import { Icon, ProviderMark } from "./icons";
 import { ImageStudio } from "./ImageStudio";
@@ -308,6 +310,7 @@ function Studio({
 
   const [mode, setMode] = useState("text");
   const [model, setModel] = useState("");
+  const [selectedRoute, setSelectedRoute] = useState<string | null>(null);
   const [prompt, setPrompt] = useState("");
   const [references, setReferences] = useState<Reference[]>([]);
   const [duration, setDuration] = useState(5);
@@ -342,7 +345,12 @@ function Studio({
   const imageModels = useMemo(() => filterModelsByModality(config.models, "image"), [config.models]);
 
   const selectedModel = videoModels.find(option => option.id === model);
-  const capabilities = selectedModel?.capabilities;
+  const availableRoutes = selectedModel?.routing?.available_routes ?? [];
+  const activeRoute =
+    selectedRoute && availableRoutes.includes(selectedRoute)
+      ? selectedRoute
+      : selectedModel?.routing?.default_route ?? null;
+  const capabilities = effectiveCapabilities(selectedModel, activeRoute);
   const task = MODE_TASKS[mode] ?? mode;
   const provider = providerOf(capabilities);
   const taskTypes = capabilities?.task_types || [];
@@ -414,15 +422,17 @@ function Studio({
     setModel(modelId);
     setDraftTaskId(null);
     const next = videoModels.find(option => option.id === modelId);
+    setSelectedRoute(next?.routing?.default_route ?? null);
     if (!next) return;
-    const nextMode = modeUnavailable(next.capabilities, mode)
-      ? availableModes(next.capabilities, MODES).find(item => !modeUnavailable(next.capabilities, item.id))?.id ?? "text"
+    const nextCaps = effectiveCapabilities(next, next.routing?.default_route ?? null);
+    const nextMode = modeUnavailable(nextCaps, mode)
+      ? availableModes(nextCaps, MODES).find(item => !modeUnavailable(nextCaps, item.id))?.id ?? "text"
       : mode;
     const nextTask = MODE_TASKS[nextMode] ?? nextMode;
-    setDuration(Number(parameterDefault(next.capabilities, nextTask, "seconds") ?? 5));
-    setResolution(String(parameterDefault(next.capabilities, nextTask, "resolution") ?? "720p"));
-    setRatio(String(parameterDefault(next.capabilities, nextTask, "aspect_ratio") ?? "adaptive"));
-    setOutputFormat(String(parameterValues(next.capabilities, nextTask, "output_format")[0] ?? "mp4"));
+    setDuration(Number(parameterDefault(nextCaps, nextTask, "seconds") ?? 5));
+    setResolution(String(parameterDefault(nextCaps, nextTask, "resolution") ?? "720p"));
+    setRatio(String(parameterDefault(nextCaps, nextTask, "aspect_ratio") ?? "adaptive"));
+    setOutputFormat(String(parameterValues(nextCaps, nextTask, "output_format")[0] ?? "mp4"));
     setMode(nextMode);
   }
 
@@ -572,6 +582,7 @@ function Studio({
 
     return {
       model,
+      ...(activeRoute ? { route: activeRoute } : {}),
       ui_mode: mode,
       task,
       prompt: prompt.trim(),
@@ -1108,6 +1119,29 @@ function Studio({
                   disabled={!videoModels.length}
                   fx={config.pricing_fx}
                 />
+                {availableRoutes.length > 1 && (
+                  <div className="hf-route-bar" role="group" aria-label="API-Route wählen">
+                    <span className="hf-route-label">Route</span>
+                    <div className="hf-route-pills">
+                      {availableRoutes.map(rt => (
+                        <button
+                          key={rt}
+                          type="button"
+                          className={`hf-route-pill ${activeRoute === rt ? "active" : ""}`}
+                          onClick={() => setSelectedRoute(rt)}
+                        >
+                          {routeLabel(rt)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {availableRoutes.length === 1 && availableRoutes[0] !== "direct" && (
+                  <div className="hf-route-bar single">
+                    <span className="hf-route-label">Gateway</span>
+                    <span className="hf-badge status-gateway">via {routeLabel(availableRoutes[0])}</span>
+                  </div>
+                )}
                 {!videoModels.length && (
                   <button
                     type="button"

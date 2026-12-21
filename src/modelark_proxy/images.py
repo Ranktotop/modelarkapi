@@ -29,7 +29,13 @@ from .google_auth import TokenSource, VertexTokenSource
 from .media import MediaStore
 from .outputs import OutputStore
 from .provider_jobs import ProviderJobStore
-from .providers import ProviderUnavailable, strip_model_namespace
+from .providers import (
+    GATEWAY_ROUTES,
+    ProviderUnavailable,
+    parse_model_route,
+    strip_model_namespace,
+)
+from .gateways.fal import FAL_IMAGE_MODELS
 from .references import ReferenceResolver
 
 logger = logging.getLogger(__name__)
@@ -283,17 +289,46 @@ def list_image_models(settings: Settings) -> list[dict[str, Any]]:
         "kling": settings.kling_configured,
         "openai": settings.openai_configured,
     }
-    return [
-        {
+    models: list[dict[str, Any]] = []
+    for spec in IMAGE_CATALOG:
+        direct_ok = enabled.get(spec.provider, False)
+        fal_ok = settings.fal_configured and spec.id in FAL_IMAGE_MODELS
+        if not direct_ok and not fal_ok:
+            continue
+        caps = image_capabilities(spec)
+        entry: dict[str, Any] = {
             "id": spec.id,
             "object": "model",
             "owned_by": spec.provider,
             "name": spec.label,
-            "capabilities": image_capabilities(spec),
+            "capabilities": caps,
         }
-        for spec in IMAGE_CATALOG
-        if enabled.get(spec.provider, False)
-    ]
+        if fal_ok:
+            available_routes: list[str] = []
+            routes_meta: dict[str, Any] = {}
+            if direct_ok:
+                available_routes.append("direct")
+                routes_meta["direct"] = {"label": "Kling AI (Direkt)"}
+            available_routes.append("fal")
+            fal_caps = image_capabilities(spec)
+            fal_caps["backend"] = "fal"
+            if spec.id == "kling-image-o1":
+                # fal-ai/kling-image/o1 requires at least one reference image.
+                fal_caps["tasks"].pop("text_to_image", None)
+            routes_meta["fal"] = {
+                "label": "fal.ai (Gateway)",
+                "capabilities": fal_caps,
+            }
+            default_route = "direct" if direct_ok else "fal"
+            if default_route == "fal":
+                entry["capabilities"] = fal_caps
+            entry["routing"] = {
+                "default_route": default_route,
+                "available_routes": available_routes,
+                "routes": routes_meta,
+            }
+        models.append(entry)
+    return models
 
 
 def _ratio_to_pixels(ratio: str, resolution: str, *, openai_mode: bool = False) -> str:
@@ -750,6 +785,133 @@ class ImageService:
                 raise ApiError(msg, 502, "kling_image_failed")
         raise ApiError("Kling image generation timed out", 504, "upstream_timeout")
 
+    async def _generate_kling_fal(
+        self, spec: ImageModelSpec, settings: Settings, data: dict[str, Any]
+    ) -> list[tuple[bytes, str]]:
+        if not settings.fal_configured:
+            raise ProviderUnavailable("fal.ai API key is not configured")
+        routes = FAL_IMAGE_MODELS.get(spec.id)
+        if not routes:
+            raise ProviderUnavailable(f"Gateway 'fal' does not support image model '{spec.id}'")
+        refs = _extract_reference_urls(data)
+        resolved_refs: list[str] = []
+        for ref in refs[: spec.max_references]:
+            if ref.startswith("data:") or (
+                ref.startswith("https://") and not self.references.is_own_media(ref)
+            ):
+                resolved_refs.append(ref)
+            else:
+                raw, mime = await self._resolve_image_bytes(ref)
+                resolved_refs.append(f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}")
+
+        if resolved_refs and "image_to_image" in routes:
+            endpoint_id = routes["image_to_image"]
+        elif not resolved_refs and "text_to_image" in routes:
+            endpoint_id = routes["text_to_image"]
+        else:
+            raise ApiError(
+                f"{spec.label} on fal.ai requires at least one reference image",
+                400,
+                "invalid_request",
+            )
+
+        ratio = str(data.get("aspect_ratio") or spec.ratios[0])
+        resolution = str(data.get("resolution") or spec.default_resolution).upper()
+        output_format = str(data.get("output_format") or spec.formats[0]).lower()
+        if output_format == "jpg":
+            output_format = "jpeg"
+        n = max(1, min(int(data.get("n") or 1), spec.max_outputs))
+
+        payload: dict[str, Any] = {
+            "prompt": str(data.get("prompt") or "").strip(),
+            "aspect_ratio": ratio,
+            "resolution": resolution,
+            "output_format": output_format if output_format in {"png", "jpeg", "webp"} else "png",
+            "num_images": n,
+        }
+        if resolved_refs:
+            if endpoint_id == "fal-ai/kling-image/v3/image-to-image":
+                payload["image_url"] = resolved_refs[0]
+            else:
+                payload["image_urls"] = resolved_refs
+
+        headers = {
+            "authorization": f"Key {settings.fal_api_key}",
+            "content-type": "application/json",
+        }
+        queue_base = settings.fal_queue_base_url.rstrip("/")
+        submit = await self.http.post(
+            f"{queue_base}/{endpoint_id}", headers=headers, json=payload, timeout=60.0
+        )
+        try:
+            sbody = submit.json()
+        except ValueError:
+            sbody = {"message": submit.text}
+        if submit.is_error or not isinstance(sbody, dict):
+            raise upstream_error("fal.ai", submit.status_code, sbody)
+
+        request_id = str(sbody.get("request_id") or "")
+        if not request_id:
+            # Support synchronous response in case fal returns images directly.
+            direct_imgs = sbody.get("images")
+            if isinstance(direct_imgs, list) and direct_imgs:
+                return await self._download_fal_images(direct_imgs, output_format)
+            raise ApiError("fal.ai image task did not return a request_id", 502)
+
+        status_url = str(
+            sbody.get("status_url")
+            or f"{queue_base}/{endpoint_id}/requests/{request_id}/status"
+        )
+        response_url = str(
+            sbody.get("response_url")
+            or f"{queue_base}/{endpoint_id}/requests/{request_id}"
+        )
+
+        for _ in range(90):
+            poll = await self.http.get(status_url, headers=headers, timeout=30.0)
+            try:
+                pbody = poll.json()
+            except ValueError:
+                pbody = {}
+            status_val = str(pbody.get("status") or "").upper()
+            if status_val == "COMPLETED":
+                res = await self.http.get(response_url, headers=headers, timeout=60.0)
+                try:
+                    rbody = res.json()
+                except ValueError:
+                    rbody = {"message": res.text}
+                if res.is_error or not isinstance(rbody, dict):
+                    raise upstream_error("fal.ai", res.status_code, rbody)
+                return await self._download_fal_images(
+                    rbody.get("images") or [], output_format
+                )
+            if status_val not in {"IN_QUEUE", "IN_PROGRESS", ""}:
+                msg = str(pbody.get("error") or pbody.get("message") or f"fal.ai image status: {status_val}")
+                raise ApiError(msg, 502, "fal_image_failed")
+            await asyncio.sleep(1.0)
+        raise ApiError("fal.ai image generation timed out", 504, "upstream_timeout")
+
+    async def _download_fal_images(
+        self, raw_images: list[Any], output_format: str
+    ) -> list[tuple[bytes, str]]:
+        default_mime = _mime_for_format(output_format)
+        results: list[tuple[bytes, str]] = []
+        for item in raw_images:
+            if not isinstance(item, dict):
+                continue
+            url = item.get("url")
+            if not url:
+                continue
+            mime = str(item.get("content_type") or default_mime)
+            if str(url).startswith("data:"):
+                raw_bytes, resolved_mime = await self._resolve_image_bytes(str(url))
+                results.append((raw_bytes, resolved_mime))
+            else:
+                results.append(await self._download_result_url(str(url), mime))
+        if not results:
+            raise ApiError("fal.ai image task succeeded without image URLs", 502)
+        return results
+
     async def _parse_openai_like_images(
         self, body: dict[str, Any], *, default_mime: str
     ) -> list[tuple[bytes, str]]:
@@ -768,7 +930,7 @@ class ImageService:
     async def create_image_job(
         self, settings: Settings, data: dict[str, Any]
     ) -> tuple[dict[str, Any], list[tuple[bytes, str]]]:
-        model_id = strip_model_namespace(str(data.get("model") or ""))
+        ns_route, model_id = parse_model_route(str(data.get("model") or ""))
         spec = IMAGE_CATALOG_BY_ID.get(model_id)
         if spec is None:
             raise ProviderUnavailable(f"Image model '{model_id}' is not supported")
@@ -776,18 +938,40 @@ class ImageService:
         if not prompt:
             raise ApiError("prompt is required", 400, "invalid_request")
 
+        raw_route = str(data.get("route") or "").strip().lower() or (ns_route or "")
+        if raw_route == "auto":
+            raw_route = ""
+        if raw_route and raw_route not in {"direct", *GATEWAY_ROUTES}:
+            raise ProviderUnavailable(f"Unknown route '{raw_route}' for image model '{model_id}'")
+
+        # Resolve route for models supporting gateways (Direct default, Gateway fallback).
+        use_fal = False
+        if raw_route == "fal":
+            if spec.id not in FAL_IMAGE_MODELS:
+                raise ProviderUnavailable(f"Gateway 'fal' does not support image model '{spec.id}'")
+            if not settings.fal_configured:
+                raise ProviderUnavailable("fal.ai API key is not configured")
+            use_fal = True
+        elif raw_route == "direct":
+            use_fal = False
+        elif spec.provider == "kling" and not settings.kling_configured and settings.fal_configured:
+            use_fal = True
+
         task = "image_to_image" if _extract_reference_urls(data) else "text_to_image"
+        effective_provider = "fal" if use_fal else spec.provider
         job = self.provider_jobs.create(
-            spec.provider,
+            effective_provider,
             spec.id,
             task,
             {k: v for k, v in data.items() if k != "image"},
-            slug=spec.provider,
+            slug=effective_provider,
             prefix="img",
         )
         job_id = str(job["id"])
         try:
-            if spec.provider == "google":
+            if use_fal:
+                images = await self._generate_kling_fal(spec, settings, data)
+            elif spec.provider == "google":
                 images = await self._generate_google(spec, settings, data)
             elif spec.provider == "meta":
                 images = await self._generate_meta(spec, settings, data)

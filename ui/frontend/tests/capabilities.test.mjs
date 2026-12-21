@@ -7,7 +7,9 @@ import {
   nativeField,
   billingParty,
   canUpgradeDraft,
+  effectiveCapabilities,
   providerLabel,
+  routeLabel,
   continuationOf,
   filterModelsByModality,
   hasParameter,
@@ -348,4 +350,30 @@ test("reference dropzone label, accept filter, and multiple follow active task a
     },
   };
   assert.equal(referenceDropzoneLabel(avatar, "avatar", "avatar"), "Bild · Audio ablegen");
+});
+
+test("gateway routing helpers resolve route labels, billing party, and route-specific capabilities", () => {
+  assert.equal(routeLabel("direct"), "Direkt");
+  assert.equal(routeLabel("fal"), "fal.ai");
+  assert.equal(billingParty({ provider: "kling", backend: "fal" }), "fal.ai (Gateway)");
+  assert.equal(billingParty({ provider: "kling" }, "fal"), "fal.ai (Gateway)");
+  assert.equal(billingParty({ provider: "kling" }, "direct"), "Kling");
+
+  const directCaps = { provider: "kling", provider_options: ["prompt_mode"] };
+  const falCaps = { provider: "kling", backend: "fal", provider_options: [] };
+  const model = {
+    id: "kling-4.5-preview",
+    label: "Kling 4.5 Preview",
+    capabilities: directCaps,
+    routing: {
+      default_route: "direct",
+      available_routes: ["direct", "fal"],
+      routes: {
+        direct: { label: "Kling (Direkt)" },
+        fal: { label: "fal.ai (Gateway)", capabilities: falCaps },
+      },
+    },
+  };
+  assert.deepEqual(effectiveCapabilities(model, "direct"), directCaps);
+  assert.deepEqual(effectiveCapabilities(model, "fal"), falCaps);
 });

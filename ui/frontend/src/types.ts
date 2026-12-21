@@ -25,6 +25,7 @@ export type VaultProviderEntry = {
   id: string;
   label: string;
   description: string;
+  kind?: "direct" | "gateway";
   modalities: string[];
   signup_url?: string;
   source: "user" | "env" | "none";
@@ -199,6 +200,17 @@ export type PricingMeta = {
   live_api_models?: number;
 };
 
+export type ModelRouteInfo = {
+  label: string;
+  capabilities?: ModelCapabilities;
+};
+
+export type ModelRouting = {
+  default_route: string;
+  available_routes: string[];
+  routes?: Record<string, ModelRouteInfo>;
+};
+
 export type StudioModel = {
   id: string;
   label: string;
@@ -206,6 +218,7 @@ export type StudioModel = {
   prompt_guide?: string | null;
   virtual?: boolean;
   pricing?: ModelPricing | null;
+  routing?: ModelRouting | null;
 };
 
 export type PromptOptimizerStatus = {

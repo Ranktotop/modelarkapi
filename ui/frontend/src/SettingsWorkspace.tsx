@@ -435,198 +435,226 @@ export function SettingsWorkspace({ user, onConfigChanged }: SettingsWorkspacePr
           </div>
         ) : (
           <>
-            {tab === "providers" && (
-              <div className="hf-settings-section">
-                <div className="hf-settings-head">
-                  <div>
-                    <h2>Provider-API-Keys</h2>
-                    <p>
-                      Alle Keys werden pro Benutzer mit <strong>AES-256-GCM</strong> verschlüsselt gespeichert.
-                      Ein Anbieter-Key gilt ohne Redundanz für alle Video- und Bildmodelle dieses Anbieters
-                      (z.&nbsp;B. deckt ein Google-Key Veo, Gemini Omni und Nano Banana ab).
-                    </p>
-                  </div>
-                  <span className="hf-vault-pill" title="Verschlüsselungsstatus">
-                    <Icon name="lock" />
-                    AES-256-GCM
-                    {vaultKeySource === "env_master_key" ? " · VAULT_MASTER_KEY" : ""}
-                  </span>
-                </div>
+            {tab === "providers" && (() => {
+              const directProviders = providers.filter(entry => entry.kind !== "gateway");
+              const gatewayProviders = providers.filter(entry => entry.kind === "gateway");
 
-                <div className="hf-provider-grid">
-                  {providers.map(entry => {
-                    const editing = editingProvider === entry.id;
-                    const testRes = testResults[entry.id];
-                    return (
-                      <article
-                        className={`hf-provider-card source-${entry.source}`}
-                        key={entry.id}
-                      >
-                        <div className="hf-provider-card-top">
-                          <ProviderMark provider={entry.id} />
-                          <div className="hf-provider-card-title">
-                            <div className="hf-provider-name-row">
-                              <strong>{entry.label}</strong>
-                              <span className={`hf-source-pill source-${entry.source}`}>
-                                {entry.source === "user"
-                                  ? "Eigener Key"
-                                  : entry.source === "env"
-                                    ? "Server-ENV"
-                                    : "Nicht aktiv"}
-                              </span>
-                            </div>
-                            <p>{entry.description}</p>
-                            <div className="hf-badge-row">
-                              {entry.modalities.map(mod => (
-                                <span className="hf-spec-chip" key={mod}>
-                                  {mod === "video" ? "Video" : "Bild"}
-                                </span>
-                              ))}
-                              {entry.hint && <span className="hf-spec-chip mono">{entry.hint}</span>}
-                            </div>
-                          </div>
+              const renderProviderCard = (entry: VaultProviderEntry) => {
+                const editing = editingProvider === entry.id;
+                const testRes = testResults[entry.id];
+                return (
+                  <article
+                    className={`hf-provider-card source-${entry.source}`}
+                    key={entry.id}
+                  >
+                    <div className="hf-provider-card-top">
+                      <ProviderMark provider={entry.id} />
+                      <div className="hf-provider-card-title">
+                        <div className="hf-provider-name-row">
+                          <strong>{entry.label}</strong>
+                          <span className={`hf-source-pill source-${entry.source}`}>
+                            {entry.source === "user"
+                              ? "Eigener Key"
+                              : entry.source === "env"
+                                ? "Server-ENV"
+                                : "Nicht aktiv"}
+                          </span>
                         </div>
+                        <p>{entry.description}</p>
+                        <div className="hf-badge-row">
+                          {entry.kind === "gateway" && (
+                            <span className="hf-badge status-gateway">GATEWAY</span>
+                          )}
+                          {entry.modalities.map(mod => (
+                            <span className="hf-spec-chip" key={mod}>
+                              {mod === "video" ? "Video" : "Bild"}
+                            </span>
+                          ))}
+                          {entry.hint && <span className="hf-spec-chip mono">{entry.hint}</span>}
+                        </div>
+                      </div>
+                    </div>
 
-                        {testRes && (
-                          <div className={`hf-test-result status-${testRes.status}`}>
-                            <Icon name={testRes.status === "valid" ? "check" : "info"} />
-                            <span>{testRes.message}</span>
-                          </div>
-                        )}
+                    {testRes && (
+                      <div className={`hf-test-result status-${testRes.status}`}>
+                        <Icon name={testRes.status === "valid" ? "check" : "info"} />
+                        <span>{testRes.message}</span>
+                      </div>
+                    )}
 
-                        {editing ? (
-                          <form className="hf-provider-form" onSubmit={e => void saveProvider(e, entry.id)}>
-                            {entry.fields.map(field => (
-                              <label className="hf-vault-field" key={field.name}>
-                                <span>
-                                  {field.label}
-                                  {field.secret && field.configured && (
-                                    <em>Gespeichert ({field.value}) — leer lassen zum Behalten</em>
-                                  )}
-                                </span>
-                                {field.options.length > 0 ? (
-                                  <select
-                                    value={draftFields[field.name] ?? field.default ?? ""}
-                                    onChange={e =>
-                                      setDraftFields(curr => ({ ...curr, [field.name]: e.target.value }))
-                                    }
-                                  >
-                                    {field.options.map(opt => (
-                                      <option key={opt} value={opt}>
-                                        {opt}
-                                      </option>
-                                    ))}
-                                  </select>
-                                ) : field.multiline ? (
-                                  <textarea
-                                    rows={3}
-                                    value={draftFields[field.name] ?? ""}
-                                    onChange={e =>
-                                      setDraftFields(curr => ({ ...curr, [field.name]: e.target.value }))
-                                    }
-                                    placeholder={field.placeholder}
-                                    autoComplete="off"
-                                    spellCheck={false}
-                                  />
-                                ) : (
-                                  <input
-                                    type={field.secret ? "password" : "text"}
-                                    value={draftFields[field.name] ?? ""}
-                                    onChange={e =>
-                                      setDraftFields(curr => ({ ...curr, [field.name]: e.target.value }))
-                                    }
-                                    placeholder={
-                                      field.secret && field.configured
-                                        ? "Neuen Key eingeben (oder leer lassen)"
-                                        : field.placeholder
-                                    }
-                                    autoComplete="off"
-                                    spellCheck={false}
-                                  />
-                                )}
-                              </label>
-                            ))}
-                            <div className="hf-provider-form-actions">
-                              <button
-                                type="submit"
-                                className="hf-btn lime sm"
-                                disabled={savingProvider === entry.id}
-                              >
-                                <Icon name="check" />
-                                {savingProvider === entry.id ? "Speichere …" : "Verschlüsselt speichern"}
-                              </button>
-                              <button
-                                type="button"
-                                className="hf-btn ghost sm"
-                                onClick={() => setEditingProvider(null)}
-                              >
-                                Abbrechen
-                              </button>
-                              {entry.signup_url && (
-                                <a
-                                  href={entry.signup_url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="hf-btn sm ghost hf-provider-signup-link"
-                                  title={`Bei ${entry.label} registrieren`}
-                                >
-                                  Registrieren
-                                  <Icon name="arrowUpRight" />
-                                </a>
+                    {editing ? (
+                      <form className="hf-provider-form" onSubmit={e => void saveProvider(e, entry.id)}>
+                        {entry.fields.map(field => (
+                          <label className="hf-vault-field" key={field.name}>
+                            <span>
+                              {field.label}
+                              {field.secret && field.configured && (
+                                <em>Gespeichert ({field.value}) — leer lassen zum Behalten</em>
                               )}
-                            </div>
-                          </form>
-                        ) : (
-                          <div className="hf-provider-card-actions">
-                            <button
-                              type="button"
-                              className="hf-btn sm ghost"
-                              onClick={() => openProviderEditor(entry)}
+                            </span>
+                            {field.options.length > 0 ? (
+                              <select
+                                value={draftFields[field.name] ?? field.default ?? ""}
+                                onChange={e =>
+                                  setDraftFields(curr => ({ ...curr, [field.name]: e.target.value }))
+                                }
+                              >
+                                {field.options.map(opt => (
+                                  <option key={opt} value={opt}>
+                                    {opt}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : field.multiline ? (
+                              <textarea
+                                rows={3}
+                                value={draftFields[field.name] ?? ""}
+                                onChange={e =>
+                                  setDraftFields(curr => ({ ...curr, [field.name]: e.target.value }))
+                                }
+                                placeholder={field.placeholder}
+                                autoComplete="off"
+                                spellCheck={false}
+                              />
+                            ) : (
+                              <input
+                                type={field.secret ? "password" : "text"}
+                                value={draftFields[field.name] ?? ""}
+                                onChange={e =>
+                                  setDraftFields(curr => ({ ...curr, [field.name]: e.target.value }))
+                                }
+                                placeholder={
+                                  field.secret && field.configured
+                                    ? "Neuen Key eingeben (oder leer lassen)"
+                                    : field.placeholder
+                                }
+                                autoComplete="off"
+                                spellCheck={false}
+                              />
+                            )}
+                          </label>
+                        ))}
+                        <div className="hf-provider-form-actions">
+                          <button
+                            type="submit"
+                            className="hf-btn lime sm"
+                            disabled={savingProvider === entry.id}
+                          >
+                            <Icon name="check" />
+                            {savingProvider === entry.id ? "Speichere …" : "Verschlüsselt speichern"}
+                          </button>
+                          <button
+                            type="button"
+                            className="hf-btn ghost sm"
+                            onClick={() => setEditingProvider(null)}
+                          >
+                            Abbrechen
+                          </button>
+                          {entry.signup_url && (
+                            <a
+                              href={entry.signup_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="hf-btn sm ghost hf-provider-signup-link"
+                              title={`Bei ${entry.label} registrieren`}
                             >
-                              <Icon name="key" />
-                              {entry.user_configured ? "Bearbeiten" : "Key hinterlegen"}
-                            </button>
-                            {entry.configured && (
-                              <button
-                                type="button"
-                                className="hf-btn sm ghost"
-                                disabled={testingProvider === entry.id}
-                                onClick={() => void testProvider(entry)}
-                              >
-                                <Icon name="refresh" />
-                                {testingProvider === entry.id ? "Prüfe …" : "Verbindung testen"}
-                              </button>
-                            )}
-                            {entry.signup_url && (
-                              <a
-                                href={entry.signup_url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="hf-btn sm ghost hf-provider-signup-link"
-                                title={`Bei ${entry.label} registrieren`}
-                              >
-                                Registrieren
-                                <Icon name="arrowUpRight" />
-                              </a>
-                            )}
-                            {entry.user_configured && (
-                              <button
-                                type="button"
-                                className="hf-icon-btn sm danger"
-                                title="Eigenen Key löschen"
-                                onClick={() => void removeProvider(entry)}
-                              >
-                                <Icon name="trash" />
-                              </button>
-                            )}
-                          </div>
+                              Registrieren
+                              <Icon name="arrowUpRight" />
+                            </a>
+                          )}
+                        </div>
+                      </form>
+                    ) : (
+                      <div className="hf-provider-card-actions">
+                        <button
+                          type="button"
+                          className="hf-btn sm ghost"
+                          onClick={() => openProviderEditor(entry)}
+                        >
+                          <Icon name="key" />
+                          {entry.user_configured ? "Bearbeiten" : "Key hinterlegen"}
+                        </button>
+                        {entry.configured && (
+                          <button
+                            type="button"
+                            className="hf-btn sm ghost"
+                            disabled={testingProvider === entry.id}
+                            onClick={() => void testProvider(entry)}
+                          >
+                            <Icon name="refresh" />
+                            {testingProvider === entry.id ? "Prüfe …" : "Verbindung testen"}
+                          </button>
                         )}
-                      </article>
-                    );
-                  })}
+                        {entry.signup_url && (
+                          <a
+                            href={entry.signup_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="hf-btn sm ghost hf-provider-signup-link"
+                            title={`Bei ${entry.label} registrieren`}
+                          >
+                            Registrieren
+                            <Icon name="arrowUpRight" />
+                          </a>
+                        )}
+                        {entry.user_configured && (
+                          <button
+                            type="button"
+                            className="hf-icon-btn sm danger"
+                            title="Eigenen Key löschen"
+                            onClick={() => void removeProvider(entry)}
+                          >
+                            <Icon name="trash" />
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </article>
+                );
+              };
+
+              return (
+                <div className="hf-settings-section">
+                  <div className="hf-settings-head">
+                    <div>
+                      <h2>Provider-API-Keys</h2>
+                      <p>
+                        Alle Keys werden pro Benutzer mit <strong>AES-256-GCM</strong> verschlüsselt gespeichert.
+                        Ein Anbieter-Key gilt ohne Redundanz für alle Video- und Bildmodelle dieses Anbieters
+                        (z.&nbsp;B. deckt ein Google-Key Veo, Gemini Omni und Nano Banana ab).
+                      </p>
+                    </div>
+                    <span className="hf-vault-pill" title="Verschlüsselungsstatus">
+                      <Icon name="lock" />
+                      AES-256-GCM
+                      {vaultKeySource === "env_master_key" ? " · VAULT_MASTER_KEY" : ""}
+                    </span>
+                  </div>
+
+                  <div className="hf-provider-grid">
+                    {directProviders.map(renderProviderCard)}
+                  </div>
+
+                  {gatewayProviders.length > 0 && (
+                    <div className="hf-gateway-section">
+                      <div className="hf-settings-head">
+                        <div>
+                          <h3>Proxy-Gateways (Fallback &amp; Routen)</h3>
+                          <p>
+                            Direkte Anbieter-Keys bleiben immer Standard. Ein Gateway wie <strong>fal.ai</strong>{" "}
+                            greift automatisch als Fallback für Modelle ohne direkten Key und lässt sich im Studio
+                            bei Bedarf gezielt pro Generierung umschalten.
+                          </p>
+                        </div>
+                      </div>
+                      <div className="hf-provider-grid">
+                        {gatewayProviders.map(renderProviderCard)}
+                      </div>
+                    </div>
+                  )}
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             {tab === "tokens" && (
               <div className="hf-settings-section">

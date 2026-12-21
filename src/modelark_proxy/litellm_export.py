@@ -44,6 +44,7 @@ def export_model_list(
     api_base: str,
     public_base_url: str | None,
     name_template: str = "{family_slug}_api",
+    include_routes: bool = False,
 ) -> dict[str, Any]:
     entries = []
     for model in models:
@@ -59,6 +60,7 @@ def export_model_list(
             if "image" in modalities and "video" not in modalities
             else "video_generation"
         )
+        routing = model.get("routing") or {}
         entries.append(
             {
                 "model_name": name_template.format(
@@ -75,7 +77,40 @@ def export_model_list(
                     "provider": capabilities.get("provider", model.get("owned_by")),
                     "capabilities": capabilities,
                     "prompt_guide_url": guide_url,
+                    **(
+                        {"routing": routing}
+                        if routing
+                        else {}
+                    ),
                 },
             }
         )
+        if include_routes and isinstance(routing, dict):
+            available = routing.get("available_routes") or []
+            routes_map = routing.get("routes") or {}
+            for route in available:
+                if route == "direct" or route == routing.get("default_route"):
+                    continue
+                route_caps = (routes_map.get(route) or {}).get("capabilities") or capabilities
+                entries.append(
+                    {
+                        "model_name": name_template.format(
+                            family_slug=f"{family_slug(family)}_{route}",
+                            model=f"{route}/{model['id']}",
+                        ),
+                        "litellm_params": {
+                            "model": f"openai/{route}/{model['id']}",
+                            "api_base": api_base,
+                            "api_key": "os.environ/MODELARK_PROXY_API_KEY",
+                            **prices.for_model(model["id"]),
+                        },
+                        "model_info": {
+                            "mode": mode,
+                            "provider": capabilities.get("provider", model.get("owned_by")),
+                            "route": route,
+                            "capabilities": route_caps,
+                            "prompt_guide_url": guide_url,
+                        },
+                    }
+                )
     return {"model_list": entries}
