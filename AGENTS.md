@@ -1,5 +1,19 @@
 # Project development rules
 
+<!-- spannercg-repo:start -->
+## Codegraph-First (SpannerCG: `Ranktotop/modelarkapi`)
+- **Repo ID & Branch:** `Ranktotop/modelarkapi` (default branch `main`, synced read-only in the central SpannerCG Hub on Valhalla).
+- **When to use first:** For architecture questions, symbol/function/class lookup, call chains, dependencies, pre-refactoring blast-radius analysis, affected tests, and cross-repository analysis, call `spannercg_explore` with `repo="Ranktotop/modelarkapi"` **first** (and `spannercg_list_repos` if needed) **before** running broad `grep`/file searches or reading many files. Open only the relevant local files/lines afterward.
+- **When to work locally directly:** When the exact file path for a small, isolated single-file edit is already known.
+- **Feature branches & local changes:** SpannerCG reflects the last synced state of `main`. When working on feature branches, in git worktrees, or with uncommitted changes, also inspect affected or newly created files locally via `git diff` / file reads.
+<!-- spannercg-repo:end -->
+
+## Documentation (`docs/`)
+
+- **`docs/` is the current-state documentation** for contracts, workflows, API reference, configuration, and design tokens (entry points: [`docs/SPEC.md`](docs/SPEC.md) and [`docs/dokumentation.md`](docs/dokumentation.md)). It describes only what exists in the code now — no history, changelog, or roadmap.
+- **Keep docs in sync:** Read the relevant `docs/` sections before changing contracts, APIs, workflows, or configuration, and update affected docs in the same change (replacing or removing outdated descriptions).
+- **Boundary with SpannerCG:** Live code structure, call chains, dependencies, blast-radius analysis, and affected tests come from **SpannerCG** (`spannercg_explore`) — do not manually duplicate code-graph details in `docs/`.
+
 ## Local development servers
 
 - Start development servers locally through the checked-in VS Code launch
