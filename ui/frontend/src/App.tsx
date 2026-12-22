@@ -27,8 +27,10 @@ import {
   providerOf,
   referenceAcceptAttr,
   referenceAllowsMultiple,
+  referenceDropzoneHint,
   referenceDropzoneLabel,
   referenceLimit,
+  referenceSectionTitle,
   resultVariants,
   rolesFor,
   routeLabel,
@@ -375,7 +377,9 @@ function Studio({
   const supportsAnyRefMode = visibleModes.some(item => item.id !== "text");
   const refKinds = allowedReferenceKinds(capabilities, task);
   const refAccept = referenceAcceptAttr(capabilities, task, refKinds);
+  const refSectionTitle = referenceSectionTitle(capabilities, mode, task);
   const refDropzoneTitle = referenceDropzoneLabel(capabilities, mode, task);
+  const refDropzoneHint = referenceDropzoneHint(capabilities, mode, task);
   const refMultiple = referenceAllowsMultiple(capabilities, task);
   const isDraftUpgrade = Boolean(draftTaskId);
 
@@ -470,9 +474,15 @@ function Studio({
       );
       setReferences(current => [...current, ...enriched]);
       if (mode === "text") {
+        const nextTotalImages =
+          references.filter(item => item.kind === "image").length
+          + enriched.filter(item => item.kind === "image").length;
         const uploadedKinds = new Set(enriched.map(item => item.kind));
         const available = availableModes(capabilities, MODES);
-        const preferredOrder = ["multimodal", "first_frame", "first_last", "edit", "extend"];
+        const preferredOrder =
+          nextTotalImages >= 2 && uploadedKinds.size === 1 && uploadedKinds.has("image")
+            ? ["multimodal", "first_last", "first_frame", "edit", "extend"]
+            : ["multimodal", "first_frame", "first_last", "edit", "extend"];
         const matching = preferredOrder
           .map(id => available.find(item => item.id === id))
           .find(item => {
@@ -1197,9 +1207,13 @@ function Studio({
                   {(mode !== "text" || supportsAnyRefMode) && refKinds.length > 0 && (
                     <div className="hf-section">
                       <div className="hf-section-head">
-                        <span>Referenzen</span>
+                        <span>{refSectionTitle}</span>
                         <em>
-                          {mode === "text" ? "Optional" : `${allKinds.length} aktiv`}
+                          {mode === "text"
+                            ? references.length > 0
+                              ? "Inaktiv im Text-Modus"
+                              : "Optional"
+                            : `${allKinds.length} aktiv`}
                         </em>
                       </div>
                       <div
@@ -1232,7 +1246,7 @@ function Studio({
                         </div>
                         <div className="hf-dropzone-copy">
                           <strong>{uploading ? "Dateien werden hochgeladen …" : refDropzoneTitle}</strong>
-                          <span>Klicken oder hineinziehen</span>
+                          <span>{refDropzoneHint || "Klicken oder hineinziehen"}</span>
                         </div>
                       </div>
 
@@ -1272,7 +1286,21 @@ function Studio({
                                   {item.filename || `${kindLabel[item.kind]} ${index + 1}`}
                                 </strong>
                                 <span>
-                                  {kindLabel[item.kind]} #{index + 1}
+                                  {item.role
+                                    ? (ROLE_NAMES[item.role] || item.role)
+                                    : mode === "text"
+                                      ? `${kindLabel[item.kind]} · im Text-Modus inaktiv`
+                                      : mode === "first_frame" && item.kind === "image"
+                                        ? "Startbild (Frame 1)"
+                                        : mode === "first_last" && item.kind === "image"
+                                          ? (index + (continuationTaskId ? 1 : 0) === 0
+                                            ? "Startbild (Frame 1)"
+                                            : "Endbild (Letztes Frame)")
+                                          : mode === "multimodal"
+                                            ? `Referenz-${kindLabel[item.kind]} #${index + 1}`
+                                            : (mode === "edit" || mode === "extend") && item.kind === "video"
+                                              ? "Ausgangsvideo"
+                                              : `${kindLabel[item.kind]} #${index + 1}`}
                                 </span>
                                 {provider !== "modelark" && rolesFor(capabilities, task, item.kind).length > 1 && (
                                   <select
@@ -2018,7 +2046,11 @@ function Studio({
                 effectiveDuration === -1 ? "Auto-Dauer" : `${effectiveDuration}s`,
                 resolution,
                 effectiveRatio,
-                allKinds.length ? `${allKinds.length} Referenzen` : "",
+                allKinds.length
+                  ? mode === "first_frame" || mode === "first_last"
+                    ? `${allKinds.length} ${allKinds.length === 1 ? "Bild" : "Bilder"}`
+                    : `${allKinds.length} ${allKinds.length === 1 ? "Referenz" : "Referenzen"}`
+                  : "",
               ]
           }
           estimate={videoCostEstimate}

@@ -20,9 +20,12 @@ import {
   promptRequired,
   referenceAcceptAttr,
   referenceAllowsMultiple,
+  referenceDropzoneHint,
   referenceDropzoneLabel,
+  referenceSectionTitle,
   resultVariants,
   rolesFor,
+  supportsFreeReferences,
   supportsModality,
   extendsVideos,
   feature,
@@ -313,18 +316,42 @@ test("reference dropzone label, accept filter, and multiple follow active task a
     },
   };
 
-  // In text mode on an image-only quick-ref model (like Veo 3.1 / Kling 4.5), only Bild is offered
+  // Startframe-only model (e.g. Kling 4.5 Preview / Kling 3.0 / Kling 2.6 / Seedance 1.x):
+  // NO free reference_to_video -> text mode already clarifies Start-/Endbild instead of misleading "Referenzen"
+  assert.equal(supportsFreeReferences(imageOnly), false);
   assert.deepEqual(allowedReferenceKinds(imageOnly, "text_to_video"), ["image"]);
-  assert.equal(referenceDropzoneLabel(imageOnly, "text", "text_to_video"), "Bild ablegen");
+  assert.equal(referenceSectionTitle(imageOnly, "text", "text_to_video"), "Start- / Endbild");
+  assert.equal(referenceDropzoneLabel(imageOnly, "text", "text_to_video"), "Start- oder Endbild ablegen");
+  assert.match(referenceDropzoneHint(imageOnly, "text", "text_to_video"), /Kein freier Referenz-Modus/);
   assert.equal(referenceAcceptAttr(imageOnly, "text_to_video"), "image/png,image/jpeg");
 
-  // Specific modes tailor label & multiple
+  // Specific modes tailor section title, label, hint & multiple
+  assert.equal(referenceSectionTitle(imageOnly, "first_frame", "image_to_video"), "Startbild");
   assert.equal(referenceDropzoneLabel(imageOnly, "first_frame", "image_to_video"), "Startbild ablegen");
+  assert.match(referenceDropzoneHint(imageOnly, "first_frame", "image_to_video"), /erstes Frame/);
   assert.equal(referenceAllowsMultiple(imageOnly, "image_to_video"), false);
+  assert.equal(referenceSectionTitle(imageOnly, "first_last", "first_last_frame"), "Start- & Endbild");
   assert.equal(referenceDropzoneLabel(imageOnly, "first_last", "first_last_frame"), "Start- & Endbild ablegen");
   assert.equal(referenceAllowsMultiple(imageOnly, "first_last_frame"), true);
+  assert.equal(referenceSectionTitle(imageOnly, "extend", "extend"), "Video zum Verlängern");
   assert.equal(referenceDropzoneLabel(imageOnly, "extend", "extend"), "Video ablegen");
   assert.equal(referenceAcceptAttr(imageOnly, "extend"), "video/mp4");
+
+  // Image-only free-reference model (e.g. Veo 3.1 / Muse Video 2.0)
+  const veoLike = {
+    tasks: {
+      text_to_video: {},
+      image_to_video: { references: [{ role: "first_frame", types: ["image"], min: 1, max: 1 }] },
+      reference_to_video: { references: [{ role: "reference", types: ["image"], min: 1, max: 3 }] },
+    },
+  };
+  assert.equal(supportsFreeReferences(veoLike), true);
+  assert.equal(referenceSectionTitle(veoLike, "text", "text_to_video"), "Referenzen");
+  assert.equal(referenceDropzoneLabel(veoLike, "text", "text_to_video"), "Referenzbild ablegen");
+  assert.equal(referenceSectionTitle(veoLike, "multimodal", "reference_to_video"), "Referenzen");
+  assert.equal(referenceDropzoneLabel(veoLike, "multimodal", "reference_to_video"), "Referenzbild ablegen");
+  assert.equal(referenceSectionTitle(veoLike, "first_frame", "image_to_video"), "Startbild");
+  assert.equal(referenceDropzoneLabel(veoLike, "first_frame", "image_to_video"), "Startbild ablegen");
 
   // Image + Video without audio (e.g. Kling 3.0 Omni / Gemini Omni)
   const imageVideo = {
@@ -335,7 +362,9 @@ test("reference dropzone label, accept filter, and multiple follow active task a
       },
     },
   };
+  assert.equal(supportsFreeReferences(imageVideo), true);
   assert.deepEqual(allowedReferenceKinds(imageVideo, "text_to_video"), ["image", "video"]);
+  assert.equal(referenceSectionTitle(imageVideo, "multimodal", "reference_to_video"), "Referenzen");
   assert.equal(referenceDropzoneLabel(imageVideo, "multimodal", "reference_to_video"), "Bild · Video ablegen");
   assert.ok(!referenceAcceptAttr(imageVideo, "reference_to_video").includes("audio/"));
 
@@ -350,6 +379,7 @@ test("reference dropzone label, accept filter, and multiple follow active task a
       },
     },
   };
+  assert.equal(referenceSectionTitle(avatar, "avatar", "avatar"), "Porträt & Audio");
   assert.equal(referenceDropzoneLabel(avatar, "avatar", "avatar"), "Bild · Audio ablegen");
 });
 

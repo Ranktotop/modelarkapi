@@ -267,6 +267,45 @@ export function referenceAcceptAttr(
   return kinds.map(kind => DEFAULT_KIND_ACCEPT[kind]).join(",");
 }
 
+/** Whether the model supports a dedicated free-reference mode (`reference_to_video`). */
+export function supportsFreeReferences(caps: ModelCapabilities | undefined): boolean {
+  if (!caps) return false;
+  if (caps.tasks) return Boolean(caps.tasks.reference_to_video);
+  const limits = caps.reference_limits;
+  if (!limits) return false;
+  const anyRef = (limits.image ?? 0) > 0 || (limits.video ?? 0) > 0 || (limits.audio ?? 0) > 0;
+  return anyRef && !caps.supports_frames;
+}
+
+/** Localized heading for the media upload section matching the active mode & model. */
+export function referenceSectionTitle(
+  caps: ModelCapabilities | undefined,
+  mode: string,
+  task: string,
+): string {
+  const kinds = allowedReferenceKinds(caps, task);
+  if (mode === "first_frame") return "Startbild";
+  if (mode === "first_last") return "Start- & Endbild";
+  if (mode === "multimodal") return "Referenzen";
+  if (mode === "edit") return kinds.includes("image") ? "Ausgangsvideo & Referenzen" : "Ausgangsvideo";
+  if (mode === "extend") return "Video zum Verlängern";
+  if (mode === "stitch") return "Videos zum Verbinden";
+  if (mode === "motion_control") return "Figur & Bewegungsvideo";
+  if (mode === "lip_sync") return "Video & Audio";
+  if (mode === "avatar") return "Porträt & Audio";
+  if (mode === "video_to_audio") return "Quellvideo";
+  if (mode === "effect") return "Eingabebild";
+  if (mode === "multi_element_edit") return "Ausgangsvideo & Elemente";
+  if (mode === "multi_shot") return "Startbild (optional)";
+  if (mode.startsWith("commerce_")) return "Produkt- & Model-Medien";
+  if (mode === "text") {
+    if (supportsFreeReferences(caps)) return "Referenzen";
+    if (caps?.tasks?.first_last_frame || caps?.supports_last_frame_role) return "Start- / Endbild";
+    if (caps?.tasks?.image_to_video || caps?.supports_frames) return "Startbild";
+  }
+  return "Eingabemedien";
+}
+
 /** Return the localized dropzone title adapted to the active mode and model capabilities. */
 export function referenceDropzoneLabel(
   caps: ModelCapabilities | undefined,
@@ -274,14 +313,51 @@ export function referenceDropzoneLabel(
   task: string,
 ): string {
   const kinds = allowedReferenceKinds(caps, task);
-  if (!kinds.length) return "Keine Referenzen unterstützt";
+  if (!kinds.length) return "Keine Eingabemedien unterstützt";
   if (mode === "first_frame" && kinds.length === 1 && kinds[0] === "image") {
     return "Startbild ablegen";
   }
   if (mode === "first_last" && kinds.length === 1 && kinds[0] === "image") {
     return "Start- & Endbild ablegen";
   }
+  if (mode === "multimodal" && kinds.length === 1 && kinds[0] === "image") {
+    return "Referenzbild ablegen";
+  }
+  if (mode === "text" && kinds.length === 1 && kinds[0] === "image") {
+    if (supportsFreeReferences(caps)) return "Referenzbild ablegen";
+    if (caps?.tasks?.first_last_frame || caps?.supports_last_frame_role) {
+      return "Start- oder Endbild ablegen";
+    }
+    if (caps?.tasks?.image_to_video || caps?.supports_frames) {
+      return "Startbild ablegen";
+    }
+  }
   return `${kinds.map(kind => KIND_LABELS_DE[kind]).join(" · ")} ablegen`;
+}
+
+/** Return the clarifying sub-caption under the dropzone title so users never confuse start frames with free references. */
+export function referenceDropzoneHint(
+  caps: ModelCapabilities | undefined,
+  mode: string,
+  task: string,
+): string {
+  const kinds = allowedReferenceKinds(caps, task);
+  if (!kinds.length) return "";
+  if (mode === "first_frame") return "Wird als erstes Frame des Videos genutzt";
+  if (mode === "first_last") return "1. Bild = Startframe · 2. Bild = Endframe";
+  if (mode === "multimodal") return "Freie Referenzen für Motiv, Stil oder Szene";
+  if (mode === "text") {
+    if (supportsFreeReferences(caps)) {
+      return "Klicken oder hineinziehen · wechselt zu Referenzen";
+    }
+    if (caps?.tasks?.first_last_frame || caps?.supports_last_frame_role) {
+      return "Kein freier Referenz-Modus · 1. Bild = Startframe, 2. = Endframe";
+    }
+    if (caps?.tasks?.image_to_video || caps?.supports_frames) {
+      return "Kein freier Referenz-Modus · Bild wird als Startframe genutzt";
+    }
+  }
+  return "Klicken oder hineinziehen";
 }
 
 /** Whether the file picker should allow selecting multiple files at once. */
